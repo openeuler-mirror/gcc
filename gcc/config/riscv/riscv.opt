@@ -299,6 +299,11 @@ Mask(ZHINX)    Var(riscv_zinx_subext)
 Mask(ZHINXMIN) Var(riscv_zinx_subext)
 
 TargetVariable
+int riscv_zvabd_subext
+
+Mask(ZVABD) Var(riscv_zvabd_subext)
+
+TargetVariable
 int riscv_zk_subext
 
 Mask(ZBKB)  Var(riscv_zk_subext)

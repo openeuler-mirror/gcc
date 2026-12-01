@@ -2071,6 +2071,17 @@ proc check_effective_target_riscv_zvbb { } {
     }]
 }
 
+# Return 1 if the target arch supports the Zvabd extension, 0 otherwise.
+# Cache the result.
+
+proc check_effective_target_riscv_zvabd { } {
+    return [check_no_compiler_messages riscv_ext_zvabd assembly {
+       #ifndef __riscv_zvabd
+       #error "Not __riscv_zvabd"
+       #endif
+    }]
+}
+
 # Return 1 if the target arch supports the XTheadVector extension, 0 otherwise.
 # Cache the result.
 
@@ -2176,6 +2187,30 @@ proc check_effective_target_riscv_zvbb_ok { } {
 	{
 	    asm ("vsetivli zero,8,e16,m1,ta,ma");
 	    asm ("vwsll.vi v8,v16,2" : : : "v8");
+	    return 0;
+	} } "-march=${gcc_march}"] } {
+	    return 1
+	}
+    return 0
+}
+
+# Return 1 if we can execute code that uses the Zvabd extension, 0 otherwise.
+
+proc check_effective_target_riscv_zvabd_ok { } {
+    # If the target already supports zvabd without any added options,
+    # we may assume we can execute just fine.
+    if { [check_effective_target_riscv_zvabd] } {
+	return 1
+    }
+
+    # check if we can execute zvabd insns with the given hardware or
+    # simulator
+    set gcc_march [regsub {[[:alnum:]]*} [riscv_get_arch] &zvabd]
+    if { [check_runtime ${gcc_march}_zvabd_exec {
+	int main()
+	{
+	    asm ("vsetivli zero,8,e8,m1,ta,ma");
+	    asm ("vabs.v v8,v16" : : : "v8");
 	    return 0;
 	} } "-march=${gcc_march}"] } {
 	    return 1

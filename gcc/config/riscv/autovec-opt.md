@@ -656,6 +656,49 @@
 }
 [(set_attr "type" "viwalu")])
 
+(define_insn_and_split "*vwabda<su><mode>"
+  [(set (match_operand:VWEXTI_HS 0 "register_operand" "+&vr")
+	(plus:VWEXTI_HS
+	  (zero_extend:VWEXTI_HS
+	    (unspec:<V_DOUBLE_TRUNC>
+	      [(match_operand:<V_DOUBLE_TRUNC> 1 "register_operand" "vr")
+	       (match_operand:<V_DOUBLE_TRUNC> 2 "register_operand" "vr")]
+	      UNSPEC_VABD))
+	  (match_operand:VWEXTI_HS 3 "register_operand" "0")))]
+  "TARGET_ZVABD && can_create_pseudo_p ()"
+  "#"
+  "&& 1"
+  [(const_int 0)]
+{
+  rtx ops[] = {operands[0], operands[3], operands[1], operands[2]};
+  riscv_vector::emit_vlmax_insn (CODE_FOR_pred_widen_abd_plus<su><mode>,
+				 riscv_vector::WIDEN_TERNARY_OP, ops);
+  DONE;
+}
+[(set_attr "type" "viwalu")])
+
+;; have this since we don't canonicalize the plus in the presence of an unspec.
+(define_insn_and_split "*vwabda_right<su><mode>"
+  [(set (match_operand:VWEXTI_HS 0 "register_operand" "+&vr")
+	(plus:VWEXTI_HS
+	  (match_operand:VWEXTI_HS 1 "register_operand" "0")
+	  (zero_extend:VWEXTI_HS
+	    (unspec:<V_DOUBLE_TRUNC>
+	      [(match_operand:<V_DOUBLE_TRUNC> 2 "register_operand" "vr")
+	       (match_operand:<V_DOUBLE_TRUNC> 3 "register_operand" "vr")]
+	      UNSPEC_VABD))))]
+  "TARGET_ZVABD && can_create_pseudo_p ()"
+  "#"
+  "&& 1"
+  [(const_int 0)]
+{
+  rtx ops[] = {operands[0], operands[1], operands[2], operands[3]};
+  riscv_vector::emit_vlmax_insn (CODE_FOR_pred_widen_abd_plus<su><mode>,
+				 riscv_vector::WIDEN_TERNARY_OP, ops);
+  DONE;
+}
+[(set_attr "type" "viwalu")])
+
 ;; This combine pattern does not correspond to an single instruction,
 ;; i.e. there is no vwmul.wv instruction. This is a temporary pattern
 ;; produced by a combine pass and if there is no further combine into

@@ -31051,6 +31051,10 @@ Supported extension are listed below:
 @tab 1.0
 @tab Minimal half-precision floating-point in integer registers extension.
 
+@item zvabd
+@tab 0.7
+@tab Vector absolute difference extension.
+
 @item zbkb
 @tab 1.0
 @tab Cryptography bit-manipulation extension.
@@ -31498,6 +31502,13 @@ to @samp{zvks} and @samp{zvkg}.
 @tab Ventana integer conditional operations extension.
 
 @end multitable
+
+The @samp{zvabd} extension is implemented at version 0.7.  Version 0.9
+uses different instruction encodings, so an assembler that only implements
+version 0.9 is not compatible with this version of GCC.  Use an assembler
+that implements Zvabd 0.7, such as binutils 2.47, and check that the
+@samp{zvabd0p7} ELF architecture attribute is emitted for objects that use
+these instructions.
 
 When @option{-march=} is not specified, use the setting from @option{-mcpu}.
 
