@@ -3152,10 +3152,19 @@ On native AArch64 Linux, administrators can register a provider in
 first line and @samp{provider=/absolute/path} on the second.  The file,
 the provider library and their parent directories must be owned by root
 and must not be writable by group or others.  Build the driver and
-front-end modules with development headers matching the compiler.
+front-end modules with development headers matching the compiler.  In a
+C++ extension, include @file{gcc-plugin.h} for GCC core types.  Before
+using @code{OE_EXTENSION_LAYOUT}, include @file{options.h}, @file{opts.h},
+@file{bversion.h}, @file{oe-extension-layout.h}, and
+@file{oe-compiler-extension.h}.  The @code{set_default} callback copies an
+accepted alignment string.  The caller may reuse its buffer on return.
 
 Ordinary compilations use native GCC when no provider is registered.
 To select native optimizations explicitly, use @option{-fkad=off}.
+When a provider selects LTO for a compile-only command, use a matching
+GCC driver and linker plugin to link the resulting objects or archives.
+For workflows that require ordinary machine-code objects, specify
+@option{-fno-lto} when compiling those inputs.
 If a link asks for recompilation after a provider change or removal,
 rebuild the affected objects and static libraries from source, then
 relink.  This may also be necessary with @option{-fkad=off}.
@@ -3165,7 +3174,9 @@ to check ordinary LTO and diagnostics for invalid link inputs.  Run
 @samp{make -C bolt-plugin check-oe-guard} for the BOLT integration tests.
 Set @samp{OE_TEST_BOLT} to the absolute path of a native
 @command{llvm-bolt} to test a real rewrite.  These targets require
-Python 3 and native GNU binutils.
+Python 3 and native GNU binutils.  With a matching provider installed, set
+@samp{OE_TEST_PROVIDER_FLAGS} to the compiler options that make it select
+LTO to check the producer and consumer using an object and a static library.
 
 @section Building a cross compiler
 

@@ -8,6 +8,7 @@
 #include "opts.h"
 #include "opts-jobserver.h"
 #include "oe-native-architecture.h"
+#include "bversion.h"
 #include "oe-compiler-extension.h"
 #include "oe-extension-layout.h"
 #include "diagnostic-core.h"

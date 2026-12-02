@@ -5,12 +5,16 @@
 #include "coretypes.h"
 #include "tm.h"
 #include "flags.h"
+#include "target.h"
 #include "opts.h"
+#include "tree.h"
+#include "langhooks.h"
 #include "toplev.h"
 #include "diagnostic-core.h"
 #include "oe-compiler-extension.h"
 
 extern bool kad_native_leaf_option (unsigned);
+extern bool kad_native_parent_set (unsigned, const gcc_options *, unsigned);
 
 namespace
 {
@@ -136,13 +140,42 @@ valid_alignment (const char *text)
   auto_vec<unsigned> values;
   return parse_and_check_align_values (text, NULL, values, false, UNKNOWN_LOCATION);
 }
+
+/* Honor the native IPA-RA restrictions in process_options and
+   control_options_for_live_patching, including in later callbacks.  */
+bool
+ipa_ra_allowed_p ()
+{
+  HOST_WIDE_INT size, start;
+  parse_and_check_patch_area (flag_patchable_function_entry, false,
+			      &size, &start);
+  return (!profile_flag && !size && !flag_live_patching
+	  && targetm.have_prologue () && targetm.have_epilogue ());
+}
+
+/* Option nodes and later callbacks may retain the string after the caller
+   reuses its buffer.  Store one owned copy of each distinct alignment.  */
+const char *
+save_alignment (const char *text)
+{
+  if (!text)
+    return NULL;
+  static hash_table<free_string_hash> strings (13);
+  const char **slot = strings.find_slot (text, INSERT);
+  if (!*slot)
+    *slot = xstrdup (text);
+  return *slot;
+}
 }
 
 bool
 oe_set_native_default (unsigned id, int value, const char *alignment)
 {
   if (id >= cl_options_count)
-    goto bad;
+    {
+      error ("unknown native optimization option number %u", id);
+      return false;
+    }
   {
     const cl_option &o = cl_options[id];
     int limit = maximum (id);
@@ -150,30 +183,26 @@ oe_set_native_default (unsigned id, int value, const char *alignment)
 	|| o.var_type != CLVC_INTEGER || o.cl_host_wide_int
 	|| o.flag_var_offset == (unsigned short)-1 || value < 0 || value > limit
 	|| (o.range_min >= 0 && value < o.range_min)
-	|| (o.range_max >= 0 && value > o.range_max)
-	|| *(const int *)option_flag_var (id, &global_options_set) || bundle_owns (id))
+	|| (o.range_max >= 0 && value > o.range_max))
       goto bad;
     const char **string_value = NULL;
+    bool string_set = false;
     switch (id)
       {
       case OPT_falign_functions:
-	if (OPTION_SET_P (str_align_functions))
-	  goto bad;
+	string_set = OPTION_SET_P (str_align_functions);
 	string_value = &str_align_functions;
 	break;
       case OPT_falign_jumps:
-	if (OPTION_SET_P (str_align_jumps))
-	  goto bad;
+	string_set = OPTION_SET_P (str_align_jumps);
 	string_value = &str_align_jumps;
 	break;
       case OPT_falign_loops:
-	if (OPTION_SET_P (str_align_loops))
-	  goto bad;
+	string_set = OPTION_SET_P (str_align_loops);
 	string_value = &str_align_loops;
 	break;
       case OPT_falign_labels:
-	if (OPTION_SET_P (str_align_labels))
-	  goto bad;
+	string_set = OPTION_SET_P (str_align_labels);
 	string_value = &str_align_labels;
 	break;
       default:
@@ -181,14 +210,20 @@ oe_set_native_default (unsigned id, int value, const char *alignment)
       }
     if ((!string_value && alignment) || !valid_alignment (alignment))
       goto bad;
+    if (string_set || *(const int *) option_flag_var (id, &global_options_set)
+	|| kad_native_parent_set (id, &global_options_set,
+				  lang_hooks.option_lang_mask ())
+	|| bundle_owns (id)
+	|| (id == OPT_fipa_ra && value && !ipa_ra_allowed_p ()))
+      return true;
     set_option (&global_options, NULL, id, value, NULL, DK_UNSPECIFIED,
 		UNKNOWN_LOCATION, NULL);
     if (string_value)
-      *string_value = alignment;
+      *string_value = save_alignment (alignment);
     return true;
   }
 bad:
-  error ("rejected native optimization default for option %u", id);
+  error ("rejected native optimization default for %qs", cl_options[id].opt_text);
   return false;
 }
 

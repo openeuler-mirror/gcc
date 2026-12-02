@@ -8,6 +8,7 @@
 #include "diagnostic-core.h"
 #include "kad-compatibility.h"
 #include "kad-install.h"
+#include "bversion.h"
 #include "oe-compiler-extension.h"
 #include "oe-extension-layout.h"
 #if defined (__linux__)

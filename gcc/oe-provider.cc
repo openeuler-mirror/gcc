@@ -108,18 +108,26 @@ same_image (int fd, void *address, bool executable = true, size_t *available = N
   const uintptr_t reference_address = (uintptr_t) reference.get ();
   const uintptr_t target_address = (uintptr_t) address;
   char line[8192];
-  unsigned total = 0;
+  size_t remaining = 0;
   while (fgets (line, sizeof line, maps.get ()))
     {
       unsigned long long first, last, offset;
       char permissions[5];
       Backing backing;
-      total += strlen (line);
-      if (total > 1024 * 1024
-	  || sscanf (line, "%llx-%llx %4s %llx %x:%x %llu", &first, &last,
-		     permissions, &offset, &backing.major_dev, &backing.minor_dev,
-		     &backing.inode) != 7 || first >= last)
+      if (sscanf (line, "%llx-%llx %4s %llx %x:%x %llu", &first, &last,
+		  permissions, &offset, &backing.major_dev, &backing.minor_dev,
+		  &backing.inode) != 7 || first >= last)
 	return false;
+      /* Ignore the optional pathname, including a tail outside this buffer.  */
+      if (!strchr (line, '\n'))
+	{
+	  int ch;
+	  do
+	    ch = fgetc (maps.get ());
+	  while (ch != '\n' && ch != EOF);
+	  if (ch == EOF)
+	    return false;
+	}
       bool ref = first <= reference_address && reference_address < last;
       bool target = first <= target_address && target_address < last;
       if (!ref && !target)
@@ -136,14 +144,20 @@ same_image (int fd, void *address, bool executable = true, size_t *available = N
       if (target)
 	{
 	  actual = backing;
+	  remaining = last - target_address;
+	}
+      if (expected.inode && actual.inode)
+	{
+	  if (expected.major_dev != actual.major_dev
+	      || expected.minor_dev != actual.minor_dev
+	      || expected.inode != actual.inode)
+	    return false;
 	  if (available)
-	    *available = last - target_address;
+	    *available = remaining;
+	  return true;
 	}
     }
-  return !ferror (maps.get ()) && feof (maps.get ()) && expected.inode
-	 && expected.major_dev == actual.major_dev
-	 && expected.minor_dev == actual.minor_dev
-	 && expected.inode == actual.inode;
+  return false;
 }
 void *
 bootstrap_symbol (const char *name, bool executable = true)

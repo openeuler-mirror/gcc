@@ -59,6 +59,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "lto-common.h"
 #include "tree-pretty-print.h"
 #include "print-tree.h"
+#include "bversion.h"
 #include "oe-compiler-extension.h"
 #include "oe-extension-layout.h"
 #include "kad-install.h"

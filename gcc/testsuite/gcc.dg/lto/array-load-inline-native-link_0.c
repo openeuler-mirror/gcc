@@ -4,4 +4,4 @@
 
 #include "array-load-inline-native.h"
 
-/* { dg-final { scan-ltrans-tree-dump-not "= tbl\\[" "optimized" } } */
+/* { dg-final { scan-ltrans-tree-dump-not {= tbl\[} "optimized" } } */

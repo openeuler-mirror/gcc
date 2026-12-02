@@ -27,6 +27,21 @@
 # Usage: awk -f opt-functions.awk -f opt-read.awk -f optc-gen.awk \
 #            [-v header_name=header.h] < inputfile > options.cc
 
+# Preserve explicit parents of optimization options when applying an optional
+# component default.  A parent without a stored value cannot be distinguished
+# from a compiler default, so leave its dependent option to GCC.
+function kad_record_parent(child, parent, lang,    var, expr) {
+    if (!flag_set_p("Optimization", merged_flags[opt_numbers[child]]))
+        return;
+    var = var_name(merged_flags[opt_numbers[parent]]);
+    expr = var == "" ? "true" : "set->x_" var;
+    if (lang != "")
+        expr = "((lang_mask & CL_" lang ") && " expr ")";
+    if (kad_parents[child] != "")
+        kad_parents[child] = kad_parents[child] " || ";
+    kad_parents[child] = kad_parents[child] expr;
+}
+
 # Dump that array of options into a C file.
 END {
 
@@ -91,6 +106,7 @@ for (i = 0; i < n_opts; i++) {
                     n_enabledby++;
                 }
                 enables[enabledby_name] = enables[enabledby_name] opts[i] ";";
+                kad_record_parent(opts[i], enabledby_name, "");
                 enablesif[enabledby_name] = enablesif[enabledby_name] condition ";";
             }
         }
@@ -140,6 +156,7 @@ for (i = 0; i < n_opts; i++) {
 		}
 
 		lang_name = lang_sanitized_name(lang_name);
+		kad_record_parent(opts[i], enabledby_array[k], lang_name);
 
 		if (enables[lang_name,enabledby_array[k]] == "") {
 		    enabledby[lang_name,n_enabledby_lang[lang_index]] = enabledby_array[k];
@@ -502,6 +519,24 @@ for (kad_i = 0; kad_i < n_opts; ++kad_i)
     if (kad_var != "")
       kad_var_uses[kad_var]++;
   }
+print "\nbool kad_native_parent_set (unsigned, const gcc_options *, unsigned);"
+print "bool kad_native_parent_set (unsigned option, const gcc_options *set,"
+print "                            unsigned lang_mask ATTRIBUTE_UNUSED)"
+print "{"
+print "  switch (option)"
+print "    {"
+for (i = 0; i < n_opts; i++) {
+    if (i + 1 < n_opts && opts[i] == opts[i + 1])
+        continue;
+    if (kad_parents[opts[i]] != "") {
+        print "    case " opt_enum(opts[i]) ":";
+        print "      return " kad_parents[opts[i]] ";";
+    }
+}
+print "    default: return false;"
+print "    }"
+print "}"
+
 print "\n/* Native boolean options that the component can set.  */"
 print "bool kad_native_leaf_option (unsigned);"
 print "bool kad_native_leaf_option (unsigned option)"

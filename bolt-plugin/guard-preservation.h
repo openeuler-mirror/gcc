@@ -18,6 +18,7 @@ struct bolt_guard_map
   std::map<std::string, bolt_guard_span> spans;
   off_t file_size = 0;
   unsigned index = 0;
+  bool saw_guard = false;
   bool invalid = true;
   int fd;
   explicit bolt_guard_map (const std::string &);
@@ -35,6 +36,7 @@ bolt_guard_section (void *data, const char *name, off_t offset, off_t length)
   ++g.index;
   if (strncmp (name, ".kad.guard.", 11) || !name[11])
     return 1;
+  g.saw_guard = true;
   g.invalid = true;
 #ifdef __ELF__
   Elf64_Ehdr eh;
@@ -106,8 +108,6 @@ static const char *
 bolt_preserve_guard (const bolt_guard_map &original, const std::string &options,
 		     std::string &command)
 {
-  if (original.invalid)
-    return "cannot inspect optimizer input sections";
   if (!original.spans.empty ())
     {
       std::istringstream tokens (options);

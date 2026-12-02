@@ -419,6 +419,13 @@ static void
 do_bolt_opt ()
 {
   const bolt_guard_map original (tmp_out_file_name);
+  if (original.invalid)
+    {
+      if (original.saw_guard)
+	guarded_bolt_error ("cannot inspect optimizer input sections");
+      MSG_WARN ("Cannot inspect optimizer input sections; skipping BOLT.");
+      return;
+    }
   string cmd = generate_bolt_cmd (original);
   if (cmd.empty ())
     {
