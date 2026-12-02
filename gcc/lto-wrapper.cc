@@ -336,6 +336,17 @@ merge_and_complain (vec<cl_decoded_option> &decoded_options,
 	  pie_option = foption;
 	  break;
 
+	case OPT_ffunction_sections:
+	case OPT_fdata_sections:
+	  /* These are link-global emission settings.  A producer's explicit
+	     negative wins over a positive from another input; the final link
+	     line is appended afterwards and remains authoritative.  */
+	  if (existing_opt == -1)
+	    decoded_options.safe_push (*foption);
+	  else if (foption->value < decoded_options[existing_opt].value)
+	    decoded_options[existing_opt] = *foption;
+	  break;
+
 	case OPT_fopenmp:
 	case OPT_fopenacc:
 	case OPT_fasynchronous_unwind_tables:
@@ -705,7 +716,8 @@ parse_env_var (const char *str, char ***pvalues, const char *append)
 /* Append options OPTS from lto or offload_lto sections to ARGV_OBSTACK.  */
 
 static void
-append_compiler_options (obstack *argv_obstack, vec<cl_decoded_option> opts)
+append_compiler_options (obstack *argv_obstack, vec<cl_decoded_option> opts,
+			 bool controlled_input = false)
 {
   /* Append compiler driver arguments as far as they were merged.  */
   for (unsigned int j = 1; j < opts.length (); ++j)
@@ -754,6 +766,12 @@ append_compiler_options (obstack *argv_obstack, vec<cl_decoded_option> opts)
 	case OPT_Og:
 	case OPT_Os:
 	case OPT_Oz:
+	  break;
+
+	case OPT_ffunction_sections:
+	case OPT_fdata_sections:
+	  if (!controlled_input)
+	    continue;
 	  break;
 
 	case OPT_Xassembler:
@@ -1121,6 +1139,40 @@ find_crtoffloadtable (int save_temps, bool pie_or_shared, const char *dumppfx)
   free_array_of_ptrs ((void **) paths, n_paths);
 }
 
+/* A marker only says that lto1 must validate an existing input obligation.
+   It is not permission to select an optimization or an installed component.  */
+struct controlled_lto_probe
+{
+  int fd;
+  off_t file_offset;
+  bool found;
+};
+
+static int
+find_controlled_lto (void *data, const char *name, off_t offset, off_t length)
+{
+  controlled_lto_probe *probe = (controlled_lto_probe *)data;
+  unsigned char header[6];
+  if (!startswith (name, ".gnu.lto_.lto.") || length < (off_t)sizeof header)
+    return 1;
+  if (lseek (probe->fd, probe->file_offset + offset, SEEK_SET)
+      != probe->file_offset + offset)
+    fatal_error (input_location, "cannot seek LTO input header");
+  unsigned have = 0;
+  while (have < sizeof header)
+    {
+      ssize_t n = read (probe->fd, header + have, sizeof header - have);
+      if (n > 0)
+	have += n;
+      else if (n < 0 && errno == EINTR)
+	continue;
+      else
+	fatal_error (input_location, "cannot read LTO input header");
+    }
+  probe->found |= header[5] == 0x4b;
+  return !probe->found;
+}
+
 /* A subroutine of run_gcc.  Examine the open file FD for lto sections with
    name prefix PREFIX, at FILE_OFFSET, and store any options we find in OPTS.
    Return true if we found a matching section, false
@@ -1130,7 +1182,8 @@ find_crtoffloadtable (int save_temps, bool pie_or_shared, const char *dumppfx)
 static bool
 find_and_merge_options (int fd, off_t file_offset, const char *prefix,
 			vec<cl_decoded_option> decoded_cl_options, bool first,
-			vec<cl_decoded_option> *opts, const char *collect_gcc)
+			vec<cl_decoded_option> *opts, const char *collect_gcc,
+			bool *controlled_input = NULL)
 {
   off_t offset, length;
   char *data;
@@ -1147,6 +1200,16 @@ find_and_merge_options (int fd, off_t file_offset, const char *prefix,
 				   &errmsg, &err);
   if (!sobj)
     return false;
+
+  if (controlled_input)
+    {
+      controlled_lto_probe probe = { fd, file_offset, false };
+      errmsg = simple_object_find_sections (sobj, find_controlled_lto, &probe,
+					    &err);
+      if (errmsg)
+	fatal_error (input_location, "cannot inspect LTO input: %s", errmsg);
+      *controlled_input |= probe.found;
+    }
 
   char *secname = XALLOCAVEC (char, strlen (prefix) + sizeof (".opts"));
   strcpy (secname, prefix);
@@ -1426,6 +1489,7 @@ run_gcc (unsigned argc, char *argv[])
   struct obstack argv_obstack;
   int new_head_argc;
   bool have_lto = false;
+  bool have_controlled_lto = false;
   bool have_offload = false;
   unsigned lto_argc = 0, ltoobj_argc = 0;
   char **lto_argv, **ltoobj_argv;
@@ -1520,7 +1584,7 @@ run_gcc (unsigned argc, char *argv[])
       if (find_and_merge_options (fd, file_offset, LTO_SECTION_NAME_PREFIX,
 				  decoded_options, fdecoded_options_first,
 				  &fdecoded_options,
-				  collect_gcc))
+				  collect_gcc, &have_controlled_lto))
 	{
 	  have_lto = true;
 	  ltoobj_argv[ltoobj_argc++] = argv[i];
@@ -1529,13 +1593,21 @@ run_gcc (unsigned argc, char *argv[])
       close (fd);
     }
 
+  const char *source_role_mismatch = getenv (OE_LTO_SOURCE_ROLE_MISMATCH_ENV);
+  if (have_controlled_lto && source_role_mismatch
+      && !strcmp (source_role_mismatch, "1"))
+    fatal_error (input_location,
+		 "incompatible compiler frontend for controlled LTO input; "
+		 "recompile from source");
+
   /* Initalize the common arguments for the driver.  */
   obstack_init (&argv_obstack);
   obstack_ptr_grow (&argv_obstack, collect_gcc);
   obstack_ptr_grow (&argv_obstack, "-xlto");
   obstack_ptr_grow (&argv_obstack, "-c");
 
-  append_compiler_options (&argv_obstack, fdecoded_options);
+  append_compiler_options (&argv_obstack, fdecoded_options,
+			   have_controlled_lto);
   append_linker_options (&argv_obstack, decoded_options);
 
   /* Scan linker driver arguments for things that are of relevance to us.  */
@@ -1731,8 +1803,18 @@ run_gcc (unsigned argc, char *argv[])
       obstack_ptr_grow (&argv_obstack, "-dumpdir");
       obstack_ptr_grow (&argv_obstack, "");
     }
+  /* Preserve a controlled input's final output kind in WPA/LTRANS.
+     Ordinary native LTO retains its original argument scope.  The
+     input-specific suffix is replaced for each LTRANS job;
+     leaving this option there loses the final output kind in the consumer.
+     Explicit driver options were already appended by append_linker_options.  */
+  for (i = 0, j = 0; i < lto_argc; ++i)
+    if (have_controlled_lto && !strncmp (lto_argv[i], "-flinker-output=", 16))
+      obstack_ptr_grow (&argv_obstack, lto_argv[i]);
+    else
+      lto_argv[j++] = lto_argv[i];
+  lto_argc = j;
   obstack_ptr_grow (&argv_obstack, "-dumpbase");
-
   /* Remember at which point we can scrub args to re-use the commons.  */
   new_head_argc = obstack_object_size (&argv_obstack) / sizeof (void *);
 

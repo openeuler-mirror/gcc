@@ -50,6 +50,10 @@ compilation is specified by a string called a "spec".  */
 #include "opts-jobserver.h"
 #include "common/common-target.h"
 #include "gcc-urlifier.h"
+#include "oe-driver-extension.h"
+#include "kad-install.h"
+#include "lto-section-names.h"
+#include "oe-compiler-extension.h"
 
 #ifndef MATH_LIBRARY
 #define MATH_LIBRARY "m"
@@ -425,6 +429,7 @@ static void add_preprocessor_option (const char *, int);
 static void add_assembler_option (const char *, int);
 static void add_linker_option (const char *, int);
 static void process_command (unsigned int, struct cl_decoded_option *);
+static void oe_driver_options ();
 static int execute (void);
 static void alloc_args (void);
 static void clear_args (void);
@@ -2166,6 +2171,9 @@ static struct temp_name {
 
 static int execution_count;
 
+/* The input currently processed, or n_infiles for the link command.  */
+static int input_file_number;
+
 /* Number of commands that exited with a signal.  */
 
 static int signal_count;
@@ -3435,6 +3443,15 @@ execute (void)
       int err;
       const char *string = commands[i].argv[0];
 
+      /* Only compiler consumers and the link chain inherit the optional
+	 invocation descriptors.  In particular, the assembler needs none.  */
+      bool component_consumer = input_file_number == n_infiles;
+      for (const char **arg = commands[i].argv; *arg; ++arg)
+	if (startswith (*arg, "-fkad-context-fd=")
+	    || startswith (*arg, "-fkad-install-fd="))
+	  component_consumer = true;
+      kad_driver_set_inheritance (component_consumer);
+      kad_install_set_inheritance (component_consumer);
       errmsg = pex_run (pex,
 			((i + 1 == n_commands ? PEX_LAST : 0)
 			 | (string == commands[i].prog ? PEX_SEARCH : 0)),
@@ -3605,6 +3622,9 @@ static struct switchstr *switches;
 static int n_switches;
 
 static int n_switches_alloc;
+
+/* The driver-created partition switch is local to its producer.  */
+static const char *oe_auto_partition;
 
 /* Set to zero if -fcompare-debug is disabled, positive if it's
    enabled and we're running the first compilation, negative if it's
@@ -4802,6 +4822,7 @@ process_command (unsigned int decoded_options_count,
   gcc_exec_prefix = env.get ("GCC_EXEC_PREFIX");
 
   n_switches = 0;
+  oe_auto_partition = NULL;
   n_infiles = 0;
   added_libraries = 0;
 
@@ -5644,6 +5665,10 @@ set_collect_gcc_options (void)
     {
       const char *const *args;
       const char *p, *q;
+      /* Keep the automatic partition on the producer argv, without making it
+	 a final-link option that would bypass the validated WPA veto.  */
+      if (switches[i].part1 == oe_auto_partition)
+	continue;
       if (!first_time)
 	obstack_grow (&collect_obstack, " ", 1);
 
@@ -5716,7 +5741,7 @@ set_collect_gcc_options (void)
    of characters starting there excluding the suffix .c or whatever.  */
 
 static const char *gcc_input_filename;
-static int input_file_number;
+
 size_t input_filename_length;
 static int basename_length;
 static int suffixed_basename_length;
@@ -8338,9 +8363,14 @@ driver::main (int argc, char **argv)
   if (early_exit)
     return get_exit_code ();
 
+  if (!seen_error ())
+    oe_driver_options ();
+  if (seen_error ())
+    return get_exit_code ();
   do_spec_on_infiles ();
   maybe_run_linker (argv[0]);
   final_actions ();
+  kad_driver_release_context ();
   return get_exit_code ();
 }
 
@@ -8375,7 +8405,6 @@ driver::expand_at_files (int *argc, char ***argv) const
 
 /* Decode the command-line arguments from argc/argv into the
    decoded_options array.  */
-
 void
 driver::decode_argv (int argc, const char **argv)
 {
@@ -8554,6 +8583,8 @@ driver::set_up_specs () const
   for (i = 0; i < ARRAY_SIZE (option_default_specs); i++)
     do_option_spec (option_default_specs[i].name,
 		    option_default_specs[i].spec);
+
+  oe_capture_target_request (switches, n_switches);
 
   /* Process DRIVER_SELF_SPECS, adding any new options to the end
      of the command line.  */
@@ -9059,6 +9090,59 @@ driver::prepare_infiles ()
   return false;
 }
 
+
+static void
+oe_driver_options ()
+{
+  cl_option_handlers handlers;
+  set_option_handlers (&handlers);
+  oe_driver_view view = {
+    switches, n_switches, n_infiles, have_E != 0, user_specs_head != NULL,
+    &handlers, switch_matches, find_a_program, xputenv,
+    [] (int i) -> const char * {
+      return infiles[i].incompiler ? infiles[i].incompiler->suffix : NULL;
+    },
+    [] (int i) -> const char * {
+      return infiles[i].language && !strcmp (infiles[i].language, "*")
+	     ? infiles[i].name : NULL;
+    },
+    [] () {
+      char *path = find_a_file (&exec_prefixes, LTOPLUGINSONAME, R_OK, false);
+      bool found = path != NULL;
+      free (path);
+      return HAVE_LTO_PLUGIN == 2 && found;
+    }
+  };
+  oe_driver_plan plan = {};
+  plan.context = plan.partition = -1;
+  int install_fd = -1;
+  if (!oe_prepare_invocation (view, &install_fd, &plan))
+    return;
+
+  auto append = [&handlers] (size_t code, const char *arg, int value)
+    {
+      cl_decoded_option option;
+      generate_option (code, arg, value, CL_DRIVER, &option);
+      read_cmdline_option (&global_options, &global_options_set, &option,
+			   UNKNOWN_LOCATION, CL_DRIVER, &handlers, global_dc);
+    };
+  if (install_fd >= 3)
+    append (OPT_fkad_install_fd_, xasprintf ("%d", install_fd), install_fd);
+  if (plan.lto[0])
+    append (OPT_flto_, xstrdup (plan.lto), 1);
+  if (plan.partition >= 0)
+    {
+      int start = n_switches;
+      append (OPT_flto_partition_, oe_partition_argument (plan.partition), plan.partition);
+      if (!seen_error () && n_switches == start + 1)
+	oe_auto_partition = switches[start].part1;
+    }
+  if (plan.context >= 0)
+    append (OPT_fkad_context_fd_, xasprintf ("%d", plan.context), plan.context);
+  alloc_switch ();
+  switches[n_switches].part1 = NULL;
+}
+
 /* Run the spec machinery on each input file.  */
 
 void
@@ -9206,6 +9290,48 @@ driver::do_spec_on_infiles () const
     }
 }
 
+#if HAVE_LTO_PLUGIN > 0
+/* A matching LTO consumer cannot validate which source frontends the driver
+   used for other inputs in this invocation.  Report their layout mismatch to
+   lto-wrapper, which knows whether the linker selected any protected input.  */
+
+static void
+oe_collect_lto_source_role_status (const char *explicit_link_files)
+{
+  bool mismatch = false;
+  if (kad_install_active ())
+    {
+      bool c = false, cxx = false, fortran = false, has_link_input = false;
+      for (int i = 0; i < n_infiles; ++i)
+	{
+	  if (explicit_link_files[i])
+	    has_link_input = true;
+	  if (infiles[i].incompiler)
+	    {
+	      const char *lang = infiles[i].incompiler->suffix;
+	      c |= !strcmp (lang, "@c") || !strcmp (lang, "@cpp-output");
+	      cxx |= !strcmp (lang, "@c++") || !strcmp (lang, "@c++-cpp-output");
+	      fortran |= !strcmp (lang, "@f77") || !strcmp (lang, "@f77-cpp-input")
+			 || !strcmp (lang, "@f95") || !strcmp (lang, "@f95-cpp-input");
+	    }
+	}
+      const auto compatible = [] (const char *name)
+	{
+	  char *path = find_a_program (name);
+	  bool result = kad_driver_frontend_compatible (path);
+	  free (path);
+	  return result;
+	};
+      mismatch = has_link_input && ((c && !compatible ("cc1"))
+				    || (cxx && !compatible ("cc1plus"))
+				    || (fortran && !compatible ("f951")));
+    }
+  if (mismatch || env.get (OE_LTO_SOURCE_ROLE_MISMATCH_ENV))
+    xputenv (mismatch ? OE_LTO_SOURCE_ROLE_MISMATCH_ENV "=1"
+	    : OE_LTO_SOURCE_ROLE_MISMATCH_ENV "=");
+}
+#endif
+
 /* If we have to run the linker, do it now.  */
 
 void
@@ -9300,6 +9426,7 @@ driver::maybe_run_linker (const char *argv0) const
 			     "%<-fuse-linker-plugin%>, but %s not found",
 			     LTOPLUGINSONAME);
 	      linker_plugin_file_spec = convert_white_space (temp_spec);
+	      oe_collect_lto_source_role_status (explicit_link_files);
 	    }
 #endif
 	  set_static_spec_shared (&lto_gcc_spec, argv0);

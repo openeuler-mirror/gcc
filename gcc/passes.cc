@@ -51,6 +51,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "tree-dfa.h"
 #include "tree-ssa.h"
 #include "tree-pass.h"
+#include "oe-compiler-extension.h"
 #include "plugin.h"
 #include "ipa-utils.h"
 #include "tree-pretty-print.h" /* for dump_function_header */
@@ -2658,6 +2659,16 @@ execute_one_pass (opt_pass *pass)
     gcc_assert (cfun && current_function_decl);
 
   current_pass = pass;
+
+  struct scoped_extension_defaults
+  {
+    int saved;
+    ~scoped_extension_defaults ()
+    {
+      if (saved >= 0)
+	oe_frontend_extension->leave_pass (saved);
+    }
+  } defaults = { oe_frontend_extension ? oe_frontend_extension->enter_pass (pass) : -1 };
 
   /* Check whether gate check should be avoided.
      User controls the value of the gate through the parameter "gate_status". */

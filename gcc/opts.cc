@@ -1696,6 +1696,11 @@ print_filtered_help (unsigned int include_flags,
 	    continue;
 	}
 
+      /* Internal component controls are not user-facing help options.  */
+      if (i == OPT_fkad_ || i == OPT_fkad_context_fd_
+	  || i == OPT_fkad_generation_ || i == OPT_fkad_install_fd_)
+	continue;
+
       /* Skip unwanted switches.  */
       if ((option->flags & exclude_flags) != 0)
 	continue;

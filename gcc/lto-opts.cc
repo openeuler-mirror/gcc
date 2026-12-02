@@ -30,6 +30,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "lto-streamer.h"
 #include "opts.h"
 #include "toplev.h"
+#include "oe-compiler-extension.h"
 
 /* Append the option piece OPT to the COLLECT_GCC_OPTIONS string
    set up by OB, appropriately quoted and separated by spaces
@@ -129,6 +130,19 @@ lto_write_options (void)
 	 offload_ptr = next;
        }
       free (offload_opts);
+    }
+
+  /* Common section controls are link-global; the native wrapper merges
+     the producer settings with explicit final-link options.  */
+  if (oe_frontend_extension && oe_frontend_extension->sections ())
+    {
+      append_to_collect_gcc_options (&temporary_obstack, &first_p,
+				     flag_function_sections
+					 ? "-ffunction-sections"
+					 : "-fno-function-sections");
+      append_to_collect_gcc_options (&temporary_obstack, &first_p,
+				     flag_data_sections ? "-fdata-sections"
+							: "-fno-data-sections");
     }
 
   /* Output explicitly passed options.  */

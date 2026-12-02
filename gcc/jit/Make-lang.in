@@ -140,11 +140,18 @@ jit_OBJS = attribs.o \
 	jit/jit-tempdir.o \
 	jit/jit-builtins.o \
 	jit/jit-spec.o \
+	jit/oe-driver-extension.o \
 	gcc.o
 
 ifneq (,$(findstring mingw,$(target)))
 jit_OBJS += jit/jit-w32.o
 endif
+
+# The embedded driver shares the backend's attachment descriptor.  Compile
+# transport operations without exporting a second standalone-driver identity.
+jit/oe-driver-extension.o: $(srcdir)/oe-driver-extension.cc
+	$(COMPILE) -DKAD_EMBEDDED_DRIVER $<
+	$(POSTCOMPILE)
 
 # Use strict warnings for this front end.
 jit-warn = $(STRICT_WARN)

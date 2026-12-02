@@ -3145,6 +3145,28 @@ systems that are running Linux kernel version 5.4 or later.
 
 @end table
 
+@subheading Optional optimization provider
+
+On native AArch64 Linux, administrators can register a provider in
+@file{/etc/gcc-optimization-provider.conf}.  Put @samp{version=1} on the
+first line and @samp{provider=/absolute/path} on the second.  The file,
+the provider library and their parent directories must be owned by root
+and must not be writable by group or others.  Build the driver and
+front-end modules with development headers matching the compiler.
+
+Ordinary compilations use native GCC when no provider is registered.
+To select native optimizations explicitly, use @option{-fkad=off}.
+If a link asks for recompilation after a provider change or removal,
+rebuild the affected objects and static libraries from source, then
+relink.  This may also be necessary with @option{-fkad=off}.
+
+From a native Linux build tree, run @samp{make -C gcc check-oe-provider}
+to check ordinary LTO and diagnostics for invalid link inputs.  Run
+@samp{make -C bolt-plugin check-oe-guard} for the BOLT integration tests.
+Set @samp{OE_TEST_BOLT} to the absolute path of a native
+@command{llvm-bolt} to test a real rewrite.  These targets require
+Python 3 and native GNU binutils.
+
 @section Building a cross compiler
 
 When building a cross compiler, it is not generally possible to do a
