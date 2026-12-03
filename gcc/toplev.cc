@@ -94,6 +94,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "gcc-urlifier.h"
 
 #include "selftest.h"
+#include "oe-compiler-extension.h"
 
 #ifdef HAVE_isl
 #include <isl/version.h>
@@ -582,6 +583,8 @@ compile_file (void)
   /* This must be at the end.  Some target ports emit end of file directives
      into the assembly file here, and hence we cannot output anything to the
      assembly file after this point.  */
+  if (oe_frontend_extension)
+    oe_frontend_extension->finish_file (asm_out_file);
   targetm.asm_out.file_end ();
 
   timevar_stop (TV_PHASE_LATE_ASM);
@@ -1698,6 +1701,9 @@ process_options ()
 	diagnostic_classify_diagnostic (global_dc, OPT_Wcoverage_invalid_line_number,
 					DK_ERROR, UNKNOWN_LOCATION);
     }
+
+  /* Resolve optional automatic actions before capturing function defaults.  */
+  oe_load_frontend (false);
 
   /* Save the current optimization options.  */
   optimization_default_node

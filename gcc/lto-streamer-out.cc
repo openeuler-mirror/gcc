@@ -48,6 +48,9 @@ along with GCC; see the file COPYING3.  If not see
 #include "output.h"
 #include "ipa-utils.h"
 #include "toplev.h"
+#include "bversion.h"
+#include "oe-compiler-extension.h"
+#include "oe-extension-layout.h"
 
 
 static void lto_write_tree (struct output_block*, tree, bool);
@@ -2703,7 +2706,25 @@ produce_lto_section ()
   lto_section s
     = { LTO_major_version, LTO_minor_version, slim_object, 0, 0 };
   s.set_compression (compression);
+  unsigned char payload[KAD_TU_MAX];
+  unsigned payload_size = (!lto_stream_offload_p && oe_frontend_extension
+			   ? oe_frontend_extension->write_tu (payload, sizeof payload) : 0);
+  if (payload_size > sizeof payload)
+    fatal_error (input_location, "invalid controlled LTO producer record");
+  if (payload_size)
+    {
+      STATIC_ASSERT (LTO_minor_version >= 0 && LTO_minor_version < 0x4000);
+      s.minor_version = KAD_TU_MINOR_BASE - LTO_minor_version;
+      s._padding = KAD_TU_MARKER;
+    }
   lto_write_data (&s, sizeof s);
+  if (payload_size)
+    {
+      /* Protect the native stream before the consumer reads declarations.  */
+      const uint32_t producer_layout[] = OE_EXTENSION_WORDS;
+      lto_write_data (producer_layout, sizeof producer_layout);
+      lto_write_data (payload, payload_size);
+    }
   lto_end_section ();
   destroy_output_block (ob);
 }

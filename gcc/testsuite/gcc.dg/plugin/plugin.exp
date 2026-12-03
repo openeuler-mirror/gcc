@@ -56,6 +56,11 @@ gcc_parallel_test_enable 0
 # Specify the plugin source file and the associated test files in a list.
 # plugin_test_list={ {plugin1 test1 test2 ...} {plugin2 test1 ...} ... }
 set plugin_test_list [list \
+    { oe_option_defaults_plugin.c oe-option-defaults-groups.c \
+      oe-option-defaults-explicit.c oe-option-defaults-patchable.c \
+      oe-option-defaults-live.c oe-option-defaults-live-static.c \
+      oe-option-defaults-profile.c oe-option-defaults-ordinary.c \
+      oe-option-defaults-invalid.c } \
     { immutable-loop-properties_plugin.c immutable-loop-properties.c } \
     { selfassign.c self-assign-test-1.c self-assign-test-2.c } \
     { ggcplug.c ggcplug-test-1.c } \

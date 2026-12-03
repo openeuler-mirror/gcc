@@ -4240,6 +4240,35 @@ Specialize bounded CFG states using immutable addresses and byte equality facts 
 
 ; This comment is to ensure we retain the blank line above.
 
+; Optional installed component controls.
+Enum
+Name(kad_mode) Type(int) UnknownError(unknown KAD mode %qs)
+
+EnumValue
+Enum(kad_mode) String(auto) Value(0)
+
+EnumValue
+Enum(kad_mode) String(off) Value(1)
+
+fkad=
+Common Joined RejectNegative Enum(kad_mode) Var(flag_kad_mode) Init(0) Undocumented
+Internal component compatibility control.
+
+; Invocation-local transport, excluded from persistent LTO options by Driver.
+fkad-context-fd=
+Common Driver Joined RejectNegative UInteger IntegerRange(0, 2147483647) Var(flag_kad_context_fd) Init(-1) Undocumented NoDWARFRecord
+Read-only inherited invocation context descriptor.
+
+; Internal selection of an installed component generation.
+fkad-generation=
+Common Driver Joined RejectNegative Var(flag_kad_generation) Undocumented NoDWARFRecord
+Internal installed-component generation reference.
+
+; Invocation-local signed generation/OFD reference; never persist into LTO.
+fkad-install-fd=
+Common Driver Joined RejectNegative UInteger IntegerRange(0, 2147483647) Var(flag_kad_install_fd) Init(-1) Undocumented NoDWARFRecord
+Read-only inherited installed component reference descriptor.
+
 fipa-value-specialization-clone-budget
 Common Var(flag_ipa_immutable_clone_budget) Optimization Init(0) EnabledBy(fipa-value-specialization)
 Consider bounded repeated immutable programs using a dedicated IPA clone profitability budget.

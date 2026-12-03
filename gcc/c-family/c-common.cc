@@ -45,6 +45,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "toplev.h"
 #include "tree-iterator.h"
 #include "opts.h"
+#include "oe-compiler-extension.h"
 #include "gimplify.h"
 #include "substring-locations.h"
 #include "spellcheck.h"
@@ -6094,13 +6095,20 @@ parse_optimize_options (tree args, bool attr_p)
   for (unsigned i = 1; i < decoded_options_count; ++i)
     merged_decoded_options[save_opt_count + i] = decoded_options[i];
 
-   /* And apply them.  */
+  /* Restore native defaults before processing the function options.  */
+  if (oe_frontend_extension)
+    oe_frontend_extension->function_options (true);
+
+  /* And apply them.  */
   decode_options (&global_options, &global_options_set,
 		  merged_decoded_options, merged_decoded_options_count,
 		  input_location, global_dc, NULL);
   free (decoded_options);
 
   targetm.override_options_after_change();
+
+  if (oe_frontend_extension)
+    oe_frontend_extension->function_options (false);
 
   optimize_args->truncate (0);
   return ret;

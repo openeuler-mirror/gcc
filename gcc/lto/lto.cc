@@ -58,6 +58,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "builtins.h"
 #include "lto-common.h"
 #include "opts-jobserver.h"
+#include "oe-compiler-extension.h"
 
 /* Number of parallel tasks to run.  */
 static int lto_parallelism;
@@ -659,6 +660,8 @@ lto_main (void)
 
   if (!seen_error ())
     {
+      if (oe_frontend_extension)
+	oe_frontend_extension->apply_lto_defaults ();
       offload_handle_link_vars ();
 
       /* If WPA is enabled analyze the whole call graph and create an

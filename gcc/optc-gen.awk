@@ -27,6 +27,21 @@
 # Usage: awk -f opt-functions.awk -f opt-read.awk -f optc-gen.awk \
 #            [-v header_name=header.h] < inputfile > options.cc
 
+# Preserve explicit parents of optimization options when applying an optional
+# component default.  A parent without a stored value cannot be distinguished
+# from a compiler default, so leave its dependent option to GCC.
+function kad_record_parent(child, parent, lang,    var, expr) {
+    if (!flag_set_p("Optimization", merged_flags[opt_numbers[child]]))
+        return;
+    var = var_name(merged_flags[opt_numbers[parent]]);
+    expr = var == "" ? "true" : "set->x_" var;
+    if (lang != "")
+        expr = "((lang_mask & CL_" lang ") && " expr ")";
+    if (kad_parents[child] != "")
+        kad_parents[child] = kad_parents[child] " || ";
+    kad_parents[child] = kad_parents[child] expr;
+}
+
 # Dump that array of options into a C file.
 END {
 
@@ -91,6 +106,7 @@ for (i = 0; i < n_opts; i++) {
                     n_enabledby++;
                 }
                 enables[enabledby_name] = enables[enabledby_name] opts[i] ";";
+                kad_record_parent(opts[i], enabledby_name, "");
                 enablesif[enabledby_name] = enablesif[enabledby_name] condition ";";
             }
         }
@@ -140,6 +156,7 @@ for (i = 0; i < n_opts; i++) {
 		}
 
 		lang_name = lang_sanitized_name(lang_name);
+		kad_record_parent(opts[i], enabledby_array[k], lang_name);
 
 		if (enables[lang_name,enabledby_array[k]] == "") {
 		    enabledby[lang_name,n_enabledby_lang[lang_index]] = enabledby_array[k];
@@ -487,6 +504,84 @@ for (i = 0; i < n_opts; i++) {
  }
 
 print "};"
+
+## Only the listed independent boolean options can be set through this interface.
+## Other options can still be reported to the component.
+split ("ftree-copy-prop ftree-dce ftree-dse ftree-fre ftree-sink " \
+       "ftree-sra ftree-tail-merge ftree-phiprop", kad_leaf_names, " ");
+for (kad_i in kad_leaf_names)
+  kad_reviewed_leaf[kad_leaf_names[kad_i]] = 1;
+for (kad_i = 0; kad_i < n_opts; ++kad_i)
+  {
+    if (kad_i + 1 < n_opts && opts[kad_i] == opts[kad_i + 1])
+      continue;
+    kad_var = var_name(merged_flags[kad_i]);
+    if (kad_var != "")
+      kad_var_uses[kad_var]++;
+  }
+print "\nbool kad_native_parent_set (unsigned, const gcc_options *, unsigned);"
+print "bool kad_native_parent_set (unsigned option, const gcc_options *set,"
+print "                            unsigned lang_mask ATTRIBUTE_UNUSED)"
+print "{"
+print "  switch (option)"
+print "    {"
+for (i = 0; i < n_opts; i++) {
+    if (i + 1 < n_opts && opts[i] == opts[i + 1])
+        continue;
+    if (kad_parents[opts[i]] != "") {
+        print "    case " opt_enum(opts[i]) ":";
+        print "      return " kad_parents[opts[i]] ";";
+    }
+}
+print "    default: return false;"
+print "    }"
+print "}"
+
+print "\n/* Native boolean options that the component can set.  */"
+print "bool kad_native_leaf_option (unsigned);"
+print "bool kad_native_leaf_option (unsigned option)"
+print "{"
+print "  switch (option)"
+print "    {"
+for (kad_i = 0; kad_i < n_opts; ++kad_i)
+  {
+    if (kad_i + 1 < n_opts && opts[kad_i] == opts[kad_i + 1])
+      continue;
+    if (!(opts[kad_i] in kad_reviewed_leaf))
+      continue;
+    kad_flags = merged_flags[kad_i];
+    kad_var = var_name(kad_flags);
+    kad_init = opt_args("Init", kad_flags);
+    kad_dependency = enables[opts[kad_i]] != "";
+    for (kad_lang = 0; kad_lang < n_langs; ++kad_lang)
+      if (enables[lang_sanitized_name(langs[kad_lang]), opts[kad_i]] != "")
+	kad_dependency = 1;
+    if (!flag_set_p("Common", kad_flags) \
+	|| !flag_set_p("Optimization", kad_flags) \
+	|| flag_set_p("(Joined.*|Separate|UInteger|Host_Wide_Int|Mask.*|" \
+		       "InverseMask.*|Defer|Enum.*|Alias.*|Target|Warning|" \
+		       "RejectNegative)", kad_flags) \
+	|| kad_var == "" || kad_var_uses[kad_var] != 1 \
+	|| nth_arg(1, opt_args("Var", kad_flags)) != "" \
+	|| opt_args("Negative", kad_flags) != "" \
+	|| opt_args("EnabledBy", kad_flags) != "" \
+	|| opt_args("LangEnabledBy", kad_flags) != "" || kad_dependency \
+	|| (kad_init != "" && kad_init != "0" && kad_init != "1"))
+      {
+	print "#error reviewed scalar option changed: " opts[kad_i];
+	continue;
+      }
+    kad_leaf_found[opts[kad_i]] = 1;
+    print "    case " opt_enum(opts[kad_i]) ":";
+    print "      return true;";
+  }
+for (kad_name in kad_reviewed_leaf)
+  if (!kad_leaf_found[kad_name])
+    print "#error missing reviewed scalar option: " kad_name;
+print "    default:"
+print "      return false;"
+print "    }"
+print "}"
 
 print "\n\n"
 print "bool                                                                  "

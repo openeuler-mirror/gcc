@@ -59,6 +59,10 @@ along with GCC; see the file COPYING3.  If not see
 #include "lto-common.h"
 #include "tree-pretty-print.h"
 #include "print-tree.h"
+#include "bversion.h"
+#include "oe-compiler-extension.h"
+#include "oe-extension-layout.h"
+#include "kad-install.h"
 
 /* True when no new types are going to be streamd from the global stream.  */
 
@@ -2236,6 +2240,34 @@ create_subid_section_table (struct lto_section_slot *ls, splay_tree file_ids,
   return 1;
 }
 
+/* Even after uninstall, a function witness cannot be consumed after its
+   enclosing native header was stripped of its controlled TU metadata.  */
+static void
+kad_validate_decl_origin (tree decl, const void *tu, const char *file)
+{
+  if (oe_frontend_extension)
+    oe_frontend_extension->check_decl (decl, tu, file);
+  else if (decl && TREE_CODE (decl) == FUNCTION_DECL
+	   && (lookup_attribute ("*kad14 origin v1", DECL_ATTRIBUTES (decl))
+	       || lookup_attribute ("*kad14 main v1", DECL_ATTRIBUTES (decl))
+	       || lookup_attribute ("*kad14 guard v1", DECL_ATTRIBUTES (decl))))
+    fatal_error (input_location, "missing controlled LTO metadata in %qs", file);
+}
+
+static void
+kad_validate_decl_state (lto_in_decl_state *state, const void *tu,
+			 const char *file)
+{
+  kad_validate_decl_origin (state->fn_decl, tu, file);
+  for (unsigned j = 0; j < LTO_N_DECL_STREAMS; ++j)
+    {
+      tree decl;
+      unsigned i;
+      FOR_EACH_VEC_SAFE_ELT (state->streams[j], i, decl)
+      kad_validate_decl_origin (decl, tu, file);
+    }
+}
+
 /* Read declarations and other initializations for a FILE_DATA.  */
 
 static void
@@ -2244,6 +2276,8 @@ lto_file_finalize (struct lto_file_decl_data *file_data, lto_file *file,
 {
   const char *data;
   size_t len;
+  static bool saw_ordinary;
+  void *controlled = NULL;
   vec<ld_plugin_symbol_resolution_t>
 	resolutions = vNULL;
   int i;
@@ -2269,10 +2303,54 @@ lto_file_finalize (struct lto_file_decl_data *file_data, lto_file *file,
       return;
     }
 
+  if (len < sizeof (lto_section))
+    fatal_error (input_location, "truncated LTO metadata in %qs",
+		 file_data->file_name);
   memcpy (&file_data->lto_section_header, data, sizeof (lto_section));
-  lto_check_version (file_data->lto_section_header.major_version,
-		     file_data->lto_section_header.minor_version,
+
+  /* This is the actual object/submodule selected by the native linker
+     plugin, including extracted archive members.  Validate before reading
+     declarations or entering WPA optimizations.  */
+  if (file_data->lto_section_header._padding == KAD_TU_MARKER)
+    {
+      const uint32_t consumer_layout[] = OE_EXTENSION_WORDS;
+      const size_t payload_offset
+	= sizeof (lto_section) + sizeof (consumer_layout);
+      if (file_data->lto_section_header.major_version != LTO_major_version
+	  || (file_data->lto_section_header.minor_version
+	      != KAD_TU_MINOR_BASE - LTO_minor_version))
+	fatal_error (
+	    input_location,
+	    "incompatible controlled LTO format in %qs; recompile from source",
+	    file_data->file_name);
+      if (len <= payload_offset || len > payload_offset + KAD_TU_MAX
+	  || memcmp (data + sizeof (lto_section), consumer_layout,
+		     sizeof (consumer_layout)))
+	fatal_error (input_location,
+		     "incompatible or damaged controlled LTO input %qs; "
+		     "recompile from source", file_data->file_name);
+      oe_load_frontend (true);
+      if (oe_frontend_extension && saw_ordinary)
+	oe_frontend_extension->finish_tu (NULL);
+      if (!oe_frontend_extension || !kad_install_customer ()
+	  || !(controlled = oe_frontend_extension->read_tu (
+		 (const unsigned char *) data + payload_offset,
+		 len - payload_offset, file_data->file_name)))
+	fatal_error (input_location,
+		     "incompatible or damaged controlled LTO input %qs; "
+		     "recompile from source", file_data->file_name);
+    }
+  else
+    {
+      lto_check_version (file_data->lto_section_header.major_version,
+			 file_data->lto_section_header.minor_version,
+			 file_data->file_name);
+      if (file_data->lto_section_header._padding || len != sizeof (lto_section))
+	fatal_error (input_location,
+		     "invalid LTO metadata in %qs; recompile from source",
 		     file_data->file_name);
+    }
+  lto_free_raw_section_data (file_data, LTO_section_lto, NULL, data, len);
 
 #ifdef ACCEL_COMPILER
   lto_input_mode_table (file_data);
@@ -2290,7 +2368,19 @@ lto_file_finalize (struct lto_file_decl_data *file_data, lto_file *file,
     }
   /* Frees resolutions.  */
   lto_read_decls (file_data, data, resolutions);
+  kad_validate_decl_state (file_data->global_decl_state, controlled,
+			   file_data->file_name);
+  for (hash_table<decl_state_hasher>::iterator it
+       = file_data->function_decl_states->begin ();
+       it != file_data->function_decl_states->end (); ++it)
+    kad_validate_decl_state (*it, controlled, file_data->file_name);
   lto_free_section_data (file_data, LTO_section_decls, NULL, data, len);
+  /* Only a fully checked ordinary input may veto a new KAD default.  This
+     is the same actual object/member path, not an additional archive scan.  */
+  if (!controlled && !seen_error ())
+    saw_ordinary = true;
+  if (oe_frontend_extension)
+    oe_frontend_extension->finish_tu (controlled);
 }
 
 /* Finalize FILE_DATA in FILE and increase COUNT.  */

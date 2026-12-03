@@ -25,6 +25,11 @@ along with GCC; see the file COPYING3.  If not see
    name for the functions and static_initializers.  For other types of
    sections a '.' and the section type are appended.  */
 #define LTO_SECTION_NAME_PREFIX ".gnu.lto_"
+
+/* The driver reports an incompatible source frontend to lto-wrapper.
+   Ordinary LTO ignores this state.  */
+#define OE_LTO_SOURCE_ROLE_MISMATCH_ENV "COLLECT_GCC_OE_LTO_ROLE_MISMATCH"
+
 #if OBJECT_FORMAT_MACHO
 #define OFFLOAD_SECTION_NAME_PREFIX "__GNU_OFFLD_LTO,"
 #else

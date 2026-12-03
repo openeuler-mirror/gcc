@@ -107,6 +107,8 @@ using LIBIBERTY::lrealpath;
 #include <string>
 #include <map>
 #include <set>
+#include <sstream>
+#include "guard-preservation.h"
 
 using std::vector;
 using std::string;
@@ -308,7 +310,7 @@ file_exist (const char *file_name)
 
 /* Popen run cmd, use safe character set for whitelist verification.  */
 
-static void
+static bool
 popen_run (const string& cmd)
 {
   for (const char &ch : cmd)
@@ -347,14 +349,26 @@ popen_run (const string& cmd)
 	    }
 	  MSG_INFO ("%s", result_buf);
 	}
-      pclose (fd);
+      return pclose (fd) == 0;
     }
+  return false;
 }
 
 /* Generate bolt optimize command.  */
 
+static void
+guarded_bolt_error (const char *failure)
+{
+  /* Cleanup owns the output BFD.  LDPL_FATAL can reenter xexit.  */
+  if (message)
+    message (LDPL_ERROR, "BOLT-PLUGIN-ERROR: %s", failure);
+  else
+    fprintf (stderr, "BOLT-PLUGIN-ERROR: %s\n", failure);
+  _exit (EXIT_FAILURE);
+}
+
 static string
-generate_bolt_cmd ()
+generate_bolt_cmd (const bolt_guard_map &original)
 {
   string new_binary = tmp_out_file_name + ".bolt";
   string cmd;
@@ -393,6 +407,9 @@ generate_bolt_cmd ()
       MSG_INFO ("Using the default llvm-bolt optimization option,"
 		" manually specify this option by -fbolt-option.  ");
     }
+  if (const char *failure = bolt_preserve_guard (original,
+						bolt_optimize_options, cmd))
+    guarded_bolt_error (failure);
   return cmd;
 }
 
@@ -401,13 +418,32 @@ generate_bolt_cmd ()
 static void
 do_bolt_opt ()
 {
-  string cmd = generate_bolt_cmd ();
+  const bolt_guard_map original (tmp_out_file_name);
+  if (original.invalid)
+    {
+      if (original.saw_guard)
+	guarded_bolt_error ("cannot inspect optimizer input sections");
+      MSG_WARN ("Cannot inspect optimizer input sections; skipping BOLT.");
+      return;
+    }
+  string cmd = generate_bolt_cmd (original);
   if (cmd.empty ())
     {
       return;
     }
-  popen_run (cmd);
   string new_binary = tmp_out_file_name + ".bolt";
+  if (!original.spans.empty ())
+    {
+      if (unlink (new_binary.c_str ()) && errno != ENOENT)
+	guarded_bolt_error ("cannot remove previous optimizer output");
+      if (!popen_run (cmd) || !bolt_publish_guarded (original, tmp_out_file_name, new_binary))
+	{
+	  unlink (new_binary.c_str ());
+	  guarded_bolt_error ("optimizer failed or dropped required guard resources");
+	}
+      return;
+    }
+  popen_run (cmd);
   if (file_exist (new_binary.c_str ()))
     {
       cmd = "mv -f " + tmp_out_file_name + " " + tmp_out_file_name + ".orig";

@@ -18,7 +18,8 @@ libexecsub_LTLIBRARIES = libbolt_plugin.la
 gcc_build_dir = @gcc_build_dir@
 in_gcc_libs = $(foreach lib, $(libexecsub_LTLIBRARIES), $(gcc_build_dir)/$(lib))
 
-libbolt_plugin_la_SOURCES = bolt-plugin.cc
+libbolt_plugin_la_SOURCES = bolt-plugin.cc guard-preservation.h
+bolt-plugin.lo: $(srcdir)/guard-preservation.h
 # Note that we intentionally override the bindir supplied by ACX_LT_HOST_FLAGS.
 libbolt_plugin_la_LDFLAGS = $(AM_LDFLAGS) \
 	$(lt_host_flags) -module -bindir $(libexecsubdir)
@@ -41,3 +42,9 @@ libbolt_plugin_la_LINK = $(LIBTOOL) --tag=CXX $(AM_LIBTOOLFLAGS) \
 	$(LIBTOOLFLAGS) --mode=link $(CXXLD) $(AM_CXXFLAGS) ${AM_CPPFLAGS} $(CXXFLAGS) \
 	$(libbolt_plugin_la_LDFLAGS) $(LTLDFLAGS) -o $@
 
+
+
+.PHONY: check-oe-guard
+check-oe-guard: all-am
+	python3 $(srcdir)/testsuite/test-guard-preservation.py --cc "$(CC)" \
+	  --plugin "$$(pwd)/.libs/libbolt_plugin.so" --ld "$(LD)" $(if $(OE_TEST_BOLT),--real-bolt "$(OE_TEST_BOLT)")

@@ -796,7 +796,7 @@ EXTRA_OBJS = @extra_objs@
 EXTRA_GCC_OBJS =@extra_gcc_objs@
 
 # List of extra libraries that should be linked with the gcc driver.
-EXTRA_GCC_LIBS = @EXTRA_GCC_LIBS@
+EXTRA_GCC_LIBS = @EXTRA_GCC_LIBS@ $(PLUGINLIBS)
 
 # List of additional header files to install.
 EXTRA_HEADERS =@extra_headers_list@
@@ -1291,7 +1291,8 @@ FORTRAN_TARGET_OBJS=@fortran_target_objs@
 RUST_TARGET_OBJS=@rust_target_objs@
 
 # Object files for gcc many-languages driver.
-GCC_OBJS = gcc.o gcc-main.o ggc-none.o gcc-urlifier.o options-urls.o
+GCC_OBJS = gcc.o gcc-main.o ggc-none.o gcc-urlifier.o options-urls.o \
+ oe-driver-extension.o oe-provider.o
 
 c-family-warn = $(STRICT_WARN)
 
@@ -1697,6 +1698,9 @@ OBJS = \
 	target-globals.o \
 	targhooks.o \
 	timevar.o \
+	oe-frontend-extension.o \
+	oe-option-access.o \
+	oe-provider.o \
 	toplev.o \
 	tracer.o \
 	trans-mem.o \
@@ -3845,7 +3849,28 @@ installdirs:
 	$(mkinstalldirs) $(DESTDIR)$(man1dir)
 	$(mkinstalldirs) $(DESTDIR)$(man7dir)
 
-PLUGIN_HEADERS = $(TREE_H) $(CONFIG_H) $(SYSTEM_H) coretypes.h $(TM_H) \
+# Fingerprint the native definitions used by the optional role libraries
+# and the stream encoders/decoders they rely on.  This is a format check
+# independent of the identity of the compiler executable.
+oe_extension_layout_inputs = options.h insn-modes.h all-tree.def \
+  $(addprefix $(srcdir)/,opts.h tree-core.h tree.h tree.def tree-pass.h \
+    c-family/c-common.def gimple.h gimple.def gsstruct.def function.h cgraph.h \
+    basic-block.h target.def gimple-iterator.h oe-compiler-extension.h \
+    data-streamer.h gimple-streamer.h tree-streamer.h lto-streamer.h \
+    data-streamer-in.cc data-streamer-out.cc gimple-streamer-in.cc \
+    gimple-streamer-out.cc tree-streamer-in.cc tree-streamer-out.cc \
+    lto-streamer-in.cc lto-streamer-out.cc lto-cgraph.cc) $(lang_tree_files)
+oe-extension-layout.h: $(oe_extension_layout_inputs)
+	LC_ALL=C cat $^ > tmp-oe-extension-inputs
+	set -- `cksum < tmp-oe-extension-inputs`; \
+	  echo "#define OE_EXTENSION_CRC $$1U" > tmp-oe-extension-layout.h; \
+	  echo "#define OE_EXTENSION_BYTES $$2U" >> tmp-oe-extension-layout.h
+	$(SHELL) $(srcdir)/../move-if-change tmp-oe-extension-layout.h $@
+	$(RM) tmp-oe-extension-inputs
+
+oe-driver-extension.o jit/oe-driver-extension.o oe-frontend-extension.o \
+  lto-streamer-out.o lto/lto-common.o: oe-extension-layout.h
+PLUGIN_HEADERS = oe-extension-layout.h $(TREE_H) $(CONFIG_H) $(SYSTEM_H) coretypes.h $(TM_H) \
   toplev.h $(DIAGNOSTIC_CORE_H) $(BASIC_BLOCK_H) $(HASH_TABLE_H) \
   tree-ssa-alias.h $(INTERNAL_FN_H) gimple-fold.h tree-eh.h gimple-expr.h \
   gimple.h is-a.h memmodel.h $(TREE_PASS_H) $(GCC_PLUGIN_H) \
@@ -4339,6 +4364,12 @@ site.exp: ./config.status Makefile
 CHECK_TARGETS = @check_languages@
 
 check: $(CHECK_TARGETS)
+
+# Native Linux provider checks can be invoked individually by a package CI.
+.PHONY: check-oe-provider
+check-oe-provider: native
+	@set -e; work=$$(mktemp -d "$$(pwd)/provider-check.XXXXXXXX"); \
+	python3 $(srcdir)/testsuite/oe-provider-lto.py --cc "$(GCC_FOR_TARGET)" --work "$$work"
 
 check-subtargets: $(patsubst %,%-subtargets,$(CHECK_TARGETS))
 
