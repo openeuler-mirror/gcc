@@ -200,6 +200,7 @@ static const riscv_implied_info_t riscv_implied_info[] =
 
   {"zhinx", "zhinxmin"},
   {"zhinxmin", "zfinx"},
+  {"zvabd", "zve32x"},
 
   {"zce",  "zca"},
   {"zce",  "zcb"},
@@ -338,6 +339,9 @@ static const struct riscv_ext_version riscv_ext_version_table[] =
   {"zdinx", ISA_SPEC_CLASS_NONE, 1, 0},
   {"zhinx", ISA_SPEC_CLASS_NONE, 1, 0},
   {"zhinxmin", ISA_SPEC_CLASS_NONE, 1, 0},
+  /* Zvabd 0.9 changed the instruction encodings and is not compatible
+     with 0.7.  Keep 0.7, matching upstream GCC and binutils 2.47.  */
+  {"zvabd", ISA_SPEC_CLASS_NONE, 0, 7},
 
   {"zbkb",  ISA_SPEC_CLASS_NONE, 1, 0},
   {"zbkc",  ISA_SPEC_CLASS_NONE, 1, 0},
@@ -810,6 +814,22 @@ standard_extensions_p (const char *ext)
   return false;
 }
 
+/* Return true if the explicitly requested version MAJOR.MINOR of EXT is
+   incompatible with the only version implemented by GCC.  */
+
+static bool
+unsupported_ext_version_p (const char *ext, unsigned major, unsigned minor)
+{
+  /* Zvabd 0.9 changed the instruction encodings and is not compatible with
+     0.7, which is the version implemented here.  Reject any other explicit
+     version rather than silently emitting 0.7 instructions for an ISA
+     string (and ELF attribute) that claims a different version.  */
+  if (strcmp (ext, "zvabd") == 0)
+    return major != 0 || minor != 7;
+
+  return false;
+}
+
 /* Add new subset to list.  */
 
 void
@@ -1174,6 +1194,16 @@ riscv_subset_list::parsing_subset_version (const char *ext,
       *major_version = major;
       *minor_version = minor;
     }
+
+  if (*explicit_version_p
+      && unsupported_ext_version_p (ext, *major_version, *minor_version))
+    {
+      error_at (m_loc,
+		"%<-march=%s%>: unsupported version %up%u for extension %qs",
+		m_arch, *major_version, *minor_version, ext);
+      return NULL;
+    }
+
   return p;
 }
 
@@ -1805,6 +1835,7 @@ static const riscv_ext_flag_table_t riscv_ext_flag_table[] =
   RISCV_EXT_FLAG_ENTRY ("zdinx",    x_riscv_zinx_subext, MASK_ZDINX),
   RISCV_EXT_FLAG_ENTRY ("zhinx",    x_riscv_zinx_subext, MASK_ZHINX),
   RISCV_EXT_FLAG_ENTRY ("zhinxmin", x_riscv_zinx_subext, MASK_ZHINXMIN),
+  RISCV_EXT_FLAG_ENTRY ("zvabd", x_riscv_zvabd_subext, MASK_ZVABD),
 
   RISCV_EXT_FLAG_ENTRY ("zbkb",  x_riscv_zk_subext, MASK_ZBKB),
   RISCV_EXT_FLAG_ENTRY ("zbkc",  x_riscv_zk_subext, MASK_ZBKC),
