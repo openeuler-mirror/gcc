@@ -27,6 +27,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "gcov-io.h"
 #include "diagnostic.h"
 #include "version.h"
+#include "lto-version.h"
 
 /* The encoding for a function consists of the following sections:
 
@@ -122,7 +123,6 @@ along with GCC; see the file COPYING3.  If not see
      form followed by the data for the string.  */
 
 #define LTO_major_version GCC_major_version
-#define LTO_minor_version 0
 
 typedef unsigned char	lto_decl_flags_t;
 
