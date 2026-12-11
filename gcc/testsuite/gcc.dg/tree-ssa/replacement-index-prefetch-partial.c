@@ -1,5 +1,5 @@
 /* { dg-do compile { target aarch64*-*-* } } */
-/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch-details" } */
+/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch2-details" } */
 
 /* HIGH is available at the replacement store but still depends on OLD.
    Both halves of the hinted address must use NEXT, even if one half was
@@ -21,6 +21,6 @@ partial_loop (unsigned *q, const unsigned char *table,
   return sum;
 }
 
-/* { dg-final { scan-tree-dump-times "Replacement-index prefetch:" 1 "aprefetch" } } */
-/* { dg-final { scan-tree-dump-times {next_[0-9]+ << 16} 1 "aprefetch" } } */
-/* { dg-final { scan-tree-dump-times {next_[0-9]+ >> 8} 1 "aprefetch" } } */
+/* { dg-final { scan-tree-dump-times "Replacement-index prefetch:" 1 "aprefetch2" } } */
+/* { dg-final { scan-tree-dump-times {next_[0-9]+ << 16} 1 "aprefetch2" } } */
+/* { dg-final { scan-tree-dump-times {next_[0-9]+ >> 8} 1 "aprefetch2" } } */

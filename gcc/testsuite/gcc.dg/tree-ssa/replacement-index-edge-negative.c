@@ -1,5 +1,5 @@
 /* { dg-do compile { target aarch64*-*-linux* } } */
-/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch-details" } */
+/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch2-details" } */
 #include <stdatomic.h>
 #define ATTR __attribute__((noipa))
 extern void barrier(void);
@@ -103,5 +103,5 @@ wide_queue (unsigned __int128 *q, const unsigned *t,
   for (unsigned i = 0; i < n; ++i) tail += t[i & 15];
   return t[(unsigned)v & 255] + tail;
 }
-/* { dg-final { scan-tree-dump-not "Replacement-edge prefetch:" "aprefetch" } } */
+/* { dg-final { scan-tree-dump-not "Replacement-edge prefetch:" "aprefetch2" } } */
 /* { dg-final { scan-assembler-not "prfm" } } */

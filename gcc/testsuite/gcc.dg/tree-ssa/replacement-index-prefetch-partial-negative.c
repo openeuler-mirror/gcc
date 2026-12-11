@@ -1,5 +1,5 @@
 /* { dg-do compile { target aarch64*-*-* } } */
-/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch-details" } */
+/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch2-details" } */
 
 /* Do not keep an available old-dependent subexpression when its remainder
    cannot be rebuilt by the restricted hint arithmetic.  */
@@ -37,7 +37,7 @@ loaded_partial (unsigned *q, const unsigned char *table,
 
 /* Only the lookup address can be rebuilt, not the final table address.
    Inspect its new index as well as the number of emitted hints.  */
-/* { dg-final { scan-tree-dump-times "Replacement-index prefetch:" 1 "aprefetch" } } */
+/* { dg-final { scan-tree-dump-times "Replacement-index prefetch:" 1 "aprefetch2" } } */
 /* Address folding widens NEXT before applying the lookup-index mask.  */
-/* { dg-final { scan-tree-dump-times {= \([^)]+\) next_[0-9]+\(D\)} 1 "aprefetch" } } */
-/* { dg-final { scan-tree-dump-times {__builtin_prefetch \(} 1 "aprefetch" } } */
+/* { dg-final { scan-tree-dump-times {= \([^)]+\) next_[0-9]+\(D\)} 1 "aprefetch2" } } */
+/* { dg-final { scan-tree-dump-times {__builtin_prefetch \(} 1 "aprefetch2" } } */

@@ -1,5 +1,5 @@
 /* { dg-do compile { target aarch64*-*-linux* } } */
-/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch-details" } */
+/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch2-details" } */
 
 /* Translating the join PHIs must also rebuild the available HIGH on the
    selected edge, rather than combining it with NEXT's low part.  */
@@ -25,6 +25,6 @@ partial_edge (unsigned *q, const unsigned char *table, unsigned next,
   return table[high + (old >> 8)] + tail;
 }
 
-/* { dg-final { scan-tree-dump-times "Replacement-edge prefetch:" 1 "aprefetch" } } */
-/* { dg-final { scan-tree-dump-times {next_[0-9]+\(D\) << 16} 1 "aprefetch" } } */
-/* { dg-final { scan-tree-dump-times {next_[0-9]+\(D\) >> 8} 1 "aprefetch" } } */
+/* { dg-final { scan-tree-dump-times "Replacement-edge prefetch:" 1 "aprefetch2" } } */
+/* { dg-final { scan-tree-dump-times {next_[0-9]+\(D\) << 16} 1 "aprefetch2" } } */
+/* { dg-final { scan-tree-dump-times {next_[0-9]+\(D\) >> 8} 1 "aprefetch2" } } */

@@ -1,5 +1,5 @@
 /* { dg-do compile { target { aarch64*-*-* x86_64-*-* } } } */
-/* { dg-options "-O3 -fno-tree-pre -fno-tree-vectorize -fno-prefetch-loop-arrays -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch-details" } */
+/* { dg-options "-O3 -fno-tree-pre -fno-tree-vectorize -fno-prefetch-loop-arrays -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch2-details" } */
 
 /* No candidate can emit a hint: modulo is outside the reconstruction
    subset.  The work limit must therefore apply independently of the
@@ -25,5 +25,5 @@ failed_candidates (unsigned *q, const unsigned *future,
   return sum;
 }
 
-/* { dg-final { scan-tree-dump "Replacement-index analysis budget exhausted" "aprefetch" } } */
-/* { dg-final { scan-tree-dump-not "__builtin_prefetch" "aprefetch" } } */
+/* { dg-final { scan-tree-dump "Replacement-index analysis budget exhausted" "aprefetch2" } } */
+/* { dg-final { scan-tree-dump-not "__builtin_prefetch" "aprefetch2" } } */

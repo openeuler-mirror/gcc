@@ -1,5 +1,5 @@
 /* { dg-do compile { target aarch64*-*-* } } */
-/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fdump-tree-aprefetch-details" } */
+/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fdump-tree-aprefetch2-details" } */
 /* A queue replacement already computes the future indirect index. */
 unsigned long replacement(unsigned *q, unsigned char *table,
 			  const unsigned *future, unsigned n)
@@ -44,4 +44,4 @@ unsigned long counter(unsigned *q, unsigned char *table, unsigned n)
   return sum;
 }
 
-/* { dg-final { scan-tree-dump-times "Replacement-index prefetch:" 1 "aprefetch" } } */
+/* { dg-final { scan-tree-dump-times "Replacement-index prefetch:" 1 "aprefetch2" } } */

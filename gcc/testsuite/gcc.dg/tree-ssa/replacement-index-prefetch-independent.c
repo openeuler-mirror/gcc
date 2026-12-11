@@ -1,5 +1,5 @@
 /* { dg-do compile { target aarch64*-*-* } } */
-/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch-details" } */
+/* { dg-options "-fno-prefetch-loop-arrays -O3 -fno-tree-vectorize -ftree-replacement-index-prefetch -fchecking=2 -fdump-tree-aprefetch2-details" } */
 
 /* An available address part independent of OLD remains reusable.  */
 unsigned long
@@ -37,5 +37,5 @@ independent_load (unsigned *q, const unsigned char *table,
   return sum;
 }
 
-/* { dg-final { scan-tree-dump-times "Replacement-index prefetch:" 2 "aprefetch" } } */
-/* { dg-final { scan-tree-dump-times {next_[0-9]+ >> 8} 2 "aprefetch" } } */
+/* { dg-final { scan-tree-dump-times "Replacement-index prefetch:" 2 "aprefetch2" } } */
+/* { dg-final { scan-tree-dump-times {next_[0-9]+ >> 8} 2 "aprefetch2" } } */
