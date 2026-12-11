@@ -885,6 +885,10 @@ Maximum probability of the entry BB of split region (in percent relative to entr
 Common Joined UInteger Var(param_struct_reorg_cold_struct_ratio) Init(10) IntegerRange(0, 100) Param Optimization
 The threshold ratio between current and hottest structure counts.
 
+-param=phiprop-disjoint-stores-max-work=
+Common Joined UInteger Var(param_phiprop_disjoint_stores_max_work) Init(16384) Param Optimization
+Maximum cumulative work for PHI propagation across disjoint stores per function and pass.
+
 -param=predictable-branch-outcome=
 Common Joined UInteger Var(param_predictable_branch_outcome) Init(2) IntegerRange(0, 50) Param Optimization
 Maximal estimated outcome of branch considered predictable.
