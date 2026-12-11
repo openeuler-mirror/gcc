@@ -608,6 +608,7 @@ Objective-C and Objective-C++ Dialects}.
 -ftree-immutable-loop-specialization @gol
 -ftree-immutable-loop-specialization-cursor @gol
 -ftree-phiprop-disjoint-stores @gol
+-fbit-scan-loop-idiom @gol
 --param @var{name}=@var{value}
 -O  -O0  -O1  -O2  -O3  -Os  -Ofast  -Og  -Oz}
 
@@ -11472,6 +11473,23 @@ defaults to off.  On AVR, CR16, and MSP430, this option is completely disabled.
 
 Passes that use the dataflow information
 are enabled independently at different optimization levels.
+
+@opindex fbit-scan-loop-idiom
+@item -fbit-scan-loop-idiom
+Recognize unsigned bit-scan loops whose induction value is multiplied or
+added to itself, or divided by two, and express their final values with
+count-leading-zero or count-trailing-zero operations.  The transformation
+preserves the result defined for a zero input and rejects signed division.
+
+This backport also enables the prerequisite shift-based CLZ and CTZ loop
+idioms from GCC 14.  The option is disabled by default at every optimization
+level; @option{-fno-bit-scan-loop-idiom} preserves GCC 12's original
+iteration analysis.
+
+The arithmetic idioms are based on the recognition available in GCC 15.
+This GCC 14 backport makes those additional forms opt-in and restricts
+the multiplication form to unsigned types, leaving signed overflow and
+trapping semantics outside this extension.
 
 @opindex fcomponent-type-flow
 @item -fcomponent-type-flow
