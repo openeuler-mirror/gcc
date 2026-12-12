@@ -1,5 +1,5 @@
 /* { dg-do run } */
-/* { dg-options "-O3 -fno-ipa-cp -fno-ipa-cp-clone -ftree-bitset-store-coalescing" } */
+/* { dg-options "-O3 -fno-strict-aliasing -fno-ipa-cp -fno-ipa-cp-clone -ftree-bitset-store-coalescing" } */
 
 #include <string.h>
 #include "bitset-store-coalescing-1.c"

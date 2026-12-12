@@ -14,6 +14,13 @@ GCC for openEuler 编译器是基于开源 GCC 的高性能编译器，GCC for o
 
 GCC for openEuler 每两年发布一个新版本，选择x.2.y以后的版本。
 
+### GCC 12.3.1 的 LTO 兼容性
+
+本分支的 LTO 字节码格式从 12.0 升级到 12.1。即使未启用新增优化，
+这两种格式也不能混合用于 LTO 链接。升级或回退编译器时，请用目标
+编译器重新编译参与 LTO 链接的对象文件和静态库成员，包括使用
+`-ffat-lto-objects` 生成的对象。普通非 LTO 对象不受此次格式变化影响。
+
 ## 平台支持
 
 GCC for openEuler 当前支持`Linux/AArch64`和`Linux/x86`平台。

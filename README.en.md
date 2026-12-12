@@ -14,6 +14,14 @@ For the user guide and new features, see [Wiki](https://www.hikunpeng.com/docume
 
 GCC for openEuler releases a new version every two years, and chooses the version after x.2.y.
 
+### LTO compatibility in GCC 12.3.1
+
+This branch changes the LTO bytecode format from 12.0 to 12.1. An LTO
+link cannot mix these formats, even when the new optimizations are disabled.
+When upgrading or downgrading, use the target compiler to rebuild all
+objects and archive members participating in LTO, including those built
+with `-ffat-lto-objects`. This change does not affect non-LTO objects.
+
 ## Platform support
 
 GCC for openEuler currently supports `Linux/AArch64` and `Linux/x86` platforms.

@@ -834,6 +834,7 @@ find_candidate (class loop *inner, candidate *out)
     }
 
   tree presence_mem = NULL_TREE;
+  tree presence_word = NULL_TREE;
   tree masked_presence = NULL_TREE;
   for (unsigned i = 0; i < inner->num_nodes && !presence_mem; ++i)
     for (gimple_stmt_iterator gsi = gsi_start_bb (bbs[i]);
@@ -843,15 +844,16 @@ find_candidate (class loop *inner, candidate *out)
 	  {
 	    tree a = gimple_assign_rhs1 (assign);
 	    tree b = gimple_assign_rhs2 (assign);
-	    tree mem = NULL_TREE;
 	    if (same_one_bit_mask_p (a, cand.bit_mask)
-		&& direct_memory_load_p (b, &mem))
-	      presence_mem = mem;
+		&& direct_memory_load_p (b, &presence_mem))
+	      presence_word = b;
 	    else if (same_one_bit_mask_p (b, cand.bit_mask)
-		     && direct_memory_load_p (a, &mem))
-	      presence_mem = mem;
-	    if (presence_mem)
-	      masked_presence = gimple_assign_lhs (assign);
+		     && direct_memory_load_p (a, &presence_mem))
+	      presence_word = a;
+	    else
+	      continue;
+	    masked_presence = gimple_assign_lhs (assign);
+	    break;
 	  }
 
   tree shift = gimple_assign_rhs2
@@ -899,6 +901,15 @@ find_candidate (class loop *inner, candidate *out)
   if (!cand.literal || !cand.info_store || !presence_mem
       || !presence_controls_store || !desired_controls_store)
     return reject_candidate (inner, "bit update diamond");
+
+  /* The fast path reads the presence word before comparing the old and
+     desired bits.  The scalar load must execute on every nonempty iteration,
+     including the final iteration of a bottom-tested loop.  */
+  basic_block end = (cand.inner_iv.tests_next
+		     ? cand.inner_iv.exit->src : inner->latch);
+  if (!dominated_by_p (CDI_DOMINATORS, end,
+		       gimple_bb (SSA_NAME_DEF_STMT (presence_word))))
+    return reject_candidate (inner, "conditional presence load");
 
   /* A NEXT comparison must follow the modeled iteration, not an early
      break before its payload.  Scalar SSA dominance of the increment alone

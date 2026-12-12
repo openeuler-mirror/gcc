@@ -1,4 +1,6 @@
 /* { dg-do compile { target { aarch64*-*-* x86_64-*-* } } } */
+/* { dg-require-effective-target lp64 } */
+/* { dg-require-effective-target non_strict_align } */
 /* { dg-options "-O2 -finline-memcmp-small-equality -fdump-rtl-expand" } */
 /* { dg-final { scan-rtl-dump-times "Expanded bounded dynamic equality comparison" 2 "expand" } } */
 #include <stddef.h>

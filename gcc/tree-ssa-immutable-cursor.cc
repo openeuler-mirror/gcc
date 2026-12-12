@@ -36,6 +36,7 @@
 #include "tree-inline.h"
 #include "tree-ssa-threadupdate.h"
 #include "tree-ssa-alias.h"
+#include "predict.h"
 #include "options.h"
 
 namespace
@@ -299,7 +300,7 @@ public:
 	|| optimize < 2 || !param_immutable_cursor_growth_budget)
       return false;
     /* Pass listing calls gates with a dummy function that has no CFG.  */
-    if (!fun || !fun->cfg)
+    if (!fun || !fun->cfg || optimize_function_for_size_p (fun))
       return false;
     cursor_analysis_left = 2048;
     cursor_path path;
