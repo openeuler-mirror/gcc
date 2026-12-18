@@ -58,6 +58,8 @@ liblto_plugin_la_LINK = $(LIBTOOL) --tag=CC $(AM_LIBTOOLFLAGS) \
 
 all-local: $(in_gcc_libs)
 
+lto-plugin.lo: $(top_srcdir)/../gcc/lto-version.h
+
 $(in_gcc_libs) : $(gcc_build_dir)/%: %
 	@if test "X`dlname=; . ./$*; echo dlname:$$dlname`" = "Xdlname:"; then \
 	  echo WARNING: $* is static, not copying to $@ >&2 ; \

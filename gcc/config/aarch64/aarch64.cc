@@ -19300,7 +19300,7 @@ override_CPP_optimize_options (struct gcc_options *opts)
 }
 
 static void
-override_optimize_options_1 (struct gcc_options *opts)
+override_ai_tuning_options (struct gcc_options *opts)
 {
   opts->x_flag_split_ldp_stp = 1;
   opts->x_flag_ifcvt_allow_complicated_cmps = 1;
@@ -19309,6 +19309,72 @@ override_optimize_options_1 (struct gcc_options *opts)
   opts->x_param_max_rtl_if_conversion_predictable_cost = 48;
   opts->x_flag_ccmp2 = 1;
   opts->x_flag_array_widen_compare = 1;
+}
+
+/* Set defaults for the migrated optimizations when AI tuning is active.
+   Apply the same policy after decoding function optimization attributes.  */
+
+static void
+override_optimize_options_1 (struct gcc_options *opts)
+{
+  if (!getenv ("AI_INFER_LEVEL"))
+    return;
+
+  const auto &opts_set = global_options_set;
+  const bool enabled = opts->x_optimize >= 3 && !opts->x_optimize_size;
+  auto set_default = [enabled] (int &flag, int explicit_p)
+    {
+      if (!explicit_p)
+	flag = enabled;
+    };
+
+  set_default (opts->x_flag_debruijn_clz, opts_set.x_flag_debruijn_clz);
+  set_default (opts->x_flag_tree_replacement_index_prefetch,
+	       opts_set.x_flag_tree_replacement_index_prefetch);
+  set_default (opts->x_flag_tree_constant_byte_range,
+	       opts_set.x_flag_tree_constant_byte_range);
+  if (!opts_set.x_flag_tree_constant_byte_range_cursor)
+    opts->x_flag_tree_constant_byte_range_cursor
+      = opts->x_flag_tree_constant_byte_range;
+  set_default (opts->x_flag_tree_static_byte_cfg,
+	       opts_set.x_flag_tree_static_byte_cfg);
+  set_default (opts->x_flag_tree_bitset_store_coalescing,
+	       opts_set.x_flag_tree_bitset_store_coalescing);
+  set_default (opts->x_flag_ipa_value_specialization,
+	       opts_set.x_flag_ipa_value_specialization);
+  if (!opts_set.x_flag_ipa_immutable_clone_budget)
+    opts->x_flag_ipa_immutable_clone_budget
+      = opts->x_flag_ipa_value_specialization;
+  if (!opts_set.x_flag_ipa_loop_value_specialization)
+    opts->x_flag_ipa_loop_value_specialization
+      = opts->x_flag_ipa_value_specialization;
+  if (!opts_set.x_flag_ipa_shared_loop_value_specialization)
+    opts->x_flag_ipa_shared_loop_value_specialization
+      = opts->x_flag_ipa_value_specialization;
+  if (!opts_set.x_flag_ipa_bounded_cold_immutable_specialization)
+    opts->x_flag_ipa_bounded_cold_immutable_specialization
+      = opts->x_flag_ipa_value_specialization;
+  if (!opts_set.x_flag_ipa_immutable_helper_expansion)
+    opts->x_flag_ipa_immutable_helper_expansion
+      = opts->x_flag_ipa_value_specialization;
+  set_default (opts->x_flag_component_type_flow,
+	       opts_set.x_flag_component_type_flow);
+  set_default (opts->x_flag_tree_immutable_loop_specialization,
+	       opts_set.x_flag_tree_immutable_loop_specialization);
+  if (!opts_set.x_flag_tree_immutable_cursor_specialization)
+    opts->x_flag_tree_immutable_cursor_specialization
+      = opts->x_flag_tree_immutable_loop_specialization;
+  set_default (opts->x_flag_tree_phiprop_disjoint_stores,
+	       opts_set.x_flag_tree_phiprop_disjoint_stores);
+  set_default (opts->x_flag_bit_scan_loop_idiom,
+	       opts_set.x_flag_bit_scan_loop_idiom);
+  set_default (opts->x_flag_inline_memcmp, opts_set.x_flag_inline_memcmp);
+  if (!opts_set.x_flag_inline_small_memcmp_equality)
+    opts->x_flag_inline_small_memcmp_equality
+      = opts->x_flag_inline_memcmp;
+  if (!opts_set.x_flag_inline_memcmp_prefix)
+    opts->x_flag_inline_memcmp_prefix
+      = opts->x_flag_inline_memcmp;
 }
 
 static void
@@ -19349,7 +19415,7 @@ reset_machine_option (struct gcc_options *opts)
 	{
 	  return;
 	}
-      override_optimize_options_1 (opts);
+      override_ai_tuning_options (opts);
       if (strstr(gcc_exec, "gcc") != NULL)
 	{
 	  override_C_optimize_options (opts);
@@ -21323,6 +21389,7 @@ aarch64_override_options (void)
     flag_shrink_wrap = 0;
 
   aarch64_override_options_internal (&global_options);
+  override_optimize_options_1 (&global_options);
 
   /* Save these options as the default ones in case we push and pop them later
      while processing functions with potential target attributes.  */
@@ -21335,6 +21402,7 @@ aarch64_override_options (void)
 static void
 aarch64_override_options_after_change (void)
 {
+  override_optimize_options_1 (&global_options);
   aarch64_override_options_after_change_1 (&global_options);
 }
 

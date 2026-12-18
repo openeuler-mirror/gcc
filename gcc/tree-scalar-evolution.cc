@@ -3395,16 +3395,36 @@ expression_expensive_p (tree expr, hash_map<tree, uint64_t> &cache,
     {
       tree arg;
       call_expr_arg_iterator iter;
-      /* Even though is_inexpensive_builtin might say true, we will get a
-	 library call for popcount when backend does not have an instruction
-	 to do so.  We consider this to be expensive and generate
-	 __builtin_popcount only when backend defines it.  */
-      combined_fn cfn = get_call_combined_fn (expr);
-      switch (cfn)
+      /* Use the same optab feasibility check for the promoted CLZ/CTZ
+	 expressions as for the native population-count expressions.  */
+      optab count_optab = unknown_optab;
+      bool bit_scan = false;
+      switch (get_call_combined_fn (expr))
 	{
 	CASE_CFN_POPCOUNT:
-	  /* Check if opcode for popcount is available in the mode required.  */
-	  if (optab_handler (popcount_optab,
+	  count_optab = popcount_optab;
+	  break;
+	CASE_CFN_CLZ:
+	  if (flag_bit_scan_loop_idiom)
+	    {
+	      count_optab = clz_optab;
+	      bit_scan = true;
+	    }
+	  break;
+	CASE_CFN_CTZ:
+	  if (flag_bit_scan_loop_idiom)
+	    {
+	      count_optab = ctz_optab;
+	      bit_scan = true;
+	    }
+	  break;
+	default:
+	  break;
+	}
+      if (count_optab != unknown_optab)
+	{
+	  /* Check whether the target has the required bit-count instruction.  */
+	  if (optab_handler (count_optab,
 			     TYPE_MODE (TREE_TYPE (CALL_EXPR_ARG (expr, 0))))
 	      == CODE_FOR_nothing)
 	    {
@@ -3413,20 +3433,14 @@ expression_expensive_p (tree expr, hash_map<tree, uint64_t> &cache,
 	      scalar_int_mode int_mode;
 
 	      /* If the mode is of 2 * UNITS_PER_WORD size, we can handle
-		 double-word popcount by emitting two single-word popcount
-		 instructions.  */
-	      if (is_a <scalar_int_mode> (mode, &int_mode)
-		  && GET_MODE_SIZE (int_mode) == 2 * UNITS_PER_WORD
-		  && (optab_handler (popcount_optab, word_mode)
-		      != CODE_FOR_nothing))
-		  break;
-	      return true;
+		 double-word operations by emitting single-word instructions.  */
+	      if (!is_a <scalar_int_mode> (mode, &int_mode)
+		  || GET_MODE_SIZE (int_mode) != 2 * UNITS_PER_WORD
+		  || optab_handler (count_optab, word_mode) == CODE_FOR_nothing)
+		return true;
 	    }
-	default:
-	  break;
 	}
-
-      if (!is_inexpensive_builtin (get_callee_fndecl (expr)))
+      if (!bit_scan && !is_inexpensive_builtin (get_callee_fndecl (expr)))
 	return true;
       FOR_EACH_CALL_EXPR_ARG (arg, iter, expr)
 	if (expression_expensive_p (arg, cache, op_cost))

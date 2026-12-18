@@ -67,6 +67,7 @@ along with this program; see the file COPYING3.  If not see
 #include <libiberty.h>
 #include <hashtab.h>
 #include "../gcc/lto/common.h"
+#include "../gcc/lto-version.h"
 #include "simple-object.h"
 #include "plugin-api.h"
 
@@ -91,7 +92,6 @@ along with this program; see the file COPYING3.  If not see
 
 #define GCC_major_version 12
 #define LTO_major_version GCC_major_version
-#define LTO_minor_version 0
 
 /* Return true if STR string starts with PREFIX.  */
 
