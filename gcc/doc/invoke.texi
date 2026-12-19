@@ -508,7 +508,7 @@ Objective-C and Objective-C++ Dialects}.
 -fno-allocation-dce -fallow-store-data-races @gol
 -fassociative-math  -fauto-profile  -fauto-profile[=@var{path}] @gol
 -farray-widen-compare -fauto-inc-dec  -fbranch-probabilities @gol
--fcaller-saves @gol
+-fcaller-saves  -fchrec-nowrap @gol
 -fcombine-stack-adjustments  -fconserve-stack @gol
 -fcompare-elim  -fcprop-registers  -fcrossjumping @gol
 -fcse-follow-jumps  -fcse-skip-blocks  -fcx-fortran-rules @gol
@@ -12825,6 +12825,13 @@ Enabled by default at @option{-O1} and higher.
 @opindex fivopts
 Perform induction variable optimizations (strength reduction, induction
 variable merging and induction variable elimination) on trees.
+
+@item -fchrec-nowrap
+@opindex fchrec-nowrap
+Enable nonwrapping chains of recurrences analysis.  This allows scalar
+evolution analysis to record when a polynomial chain of recurrences is
+known not to overflow, which can help loop optimizations such as
+@option{-ftree-vectorize}.
 
 @item -ftree-parallelize-loops=n
 @opindex ftree-parallelize-loops

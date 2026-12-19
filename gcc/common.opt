@@ -1239,6 +1239,10 @@ fchecking=
 Common Joined RejectNegative UInteger Var(flag_checking)
 Perform internal consistency checkings.
 
+fchrec-nowrap
+Common Var(flag_chrec_nowrap) Optimization
+Enable nonwrapping CHREC analysis.
+
 fcode-hoisting
 Common Var(flag_code_hoisting) Optimization
 Enable code hoisting.

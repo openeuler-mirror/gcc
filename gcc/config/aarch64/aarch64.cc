@@ -19387,6 +19387,7 @@ override_optimize_options_1 (struct gcc_options *opts, bool main_options_p)
 	       opts_set.x_flag_lim_after_jam);
   set_default (opts->x_flag_ipa_array_load_inline,
 	       opts_set.x_flag_ipa_array_load_inline);
+  set_default (opts->x_flag_chrec_nowrap, opts_set.x_flag_chrec_nowrap);
   set_default (opts->x_flag_aarch64_mul_widen128,
 	       opts_set.x_flag_aarch64_mul_widen128);
 
