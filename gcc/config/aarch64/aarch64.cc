@@ -19379,6 +19379,8 @@ override_optimize_options_1 (struct gcc_options *opts)
 	       opts_set.x_flag_preserve_vect_idioms);
   set_default (opts->x_flag_tree_loop_invariant_split,
 	       opts_set.x_flag_tree_loop_invariant_split);
+  set_default (opts->x_flag_lim_after_jam,
+	       opts_set.x_flag_lim_after_jam);
 }
 
 static void

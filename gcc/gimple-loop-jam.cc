@@ -38,6 +38,7 @@ along with GCC; see the file COPYING3.  If not see
 #include "tree-data-ref.h"
 #include "tree-ssa-loop-ivopts.h"
 #include "tree-vectorizer.h"
+#include "tree-cfgcleanup.h"
 #include "tree-ssa-sccvn.h"
 
 /* Unroll and Jam transformation
@@ -610,6 +611,16 @@ tree_loop_unroll_and_jam (void)
 
   if (todo)
     {
+      if (flag_lim_after_jam && (todo & TODO_cleanup_cfg))
+	{
+	  /* Finish the CFG and SSA repair normally deferred to the pass
+	     manager before running LIM on the jammed loops.  */
+	  free_dominance_info (CDI_DOMINATORS);
+	  cleanup_tree_cfg ();
+	  todo &= ~TODO_cleanup_cfg;
+	  todo |= loop_invariant_motion_in_fun (cfun, false);
+	  rewrite_into_loop_closed_ssa (NULL, 0);
+	}
       scev_reset ();
       free_dominance_info (CDI_DOMINATORS);
     }
