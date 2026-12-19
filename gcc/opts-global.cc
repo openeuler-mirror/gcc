@@ -363,16 +363,12 @@ void handle_lto_options(struct gcc_options *opts, char* compiler)
         lan ++;
       else
         lan = compiler;
-      if (strstr (lan, "cc1") != NULL || strstr (lan, "lto1") != NULL)
+      if (strstr (lan, "cc1") || strstr (lan, "lto1")
+	  || strstr (lan, "gfortran") || strstr (lan, "f951"))
         {
           global_options.x_flag_generate_lto = 1;
           global_options.x_flag_lto_partition = LTO_PARTITION_ONE;
-          global_options.x_flag_lto = "8";
-        }
-      else if (strstr (lan, "gfortran") || strstr (lan, "cc1plus") || strstr (lan, "f951"))
-        {
-          global_options.x_flag_generate_lto = 1;
-          global_options.x_flag_lto = "8";
+	  global_options.x_flag_lto = "auto";
         }
     }
 }
