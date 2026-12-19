@@ -19377,6 +19377,8 @@ override_optimize_options_1 (struct gcc_options *opts)
       = opts->x_flag_inline_memcmp;
   set_default (opts->x_flag_preserve_vect_idioms,
 	       opts_set.x_flag_preserve_vect_idioms);
+  set_default (opts->x_flag_tree_loop_invariant_split,
+	       opts_set.x_flag_tree_loop_invariant_split);
 }
 
 static void
