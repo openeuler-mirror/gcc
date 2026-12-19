@@ -1457,6 +1457,7 @@ OBJS = \
 	ipa-hardware-detection.o \
 	internal-fn.o \
 	ipa-struct-reorg/ipa-struct-reorg.o \
+	ipa-array-load-inline.o \
 	ipa-cp.o \
 	ipa-sra.o \
 	ipa-devirt.o \

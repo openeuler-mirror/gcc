@@ -19381,6 +19381,8 @@ override_optimize_options_1 (struct gcc_options *opts)
 	       opts_set.x_flag_tree_loop_invariant_split);
   set_default (opts->x_flag_lim_after_jam,
 	       opts_set.x_flag_lim_after_jam);
+  set_default (opts->x_flag_ipa_array_load_inline,
+	       opts_set.x_flag_ipa_array_load_inline);
 }
 
 static void
