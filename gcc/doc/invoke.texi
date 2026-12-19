@@ -776,6 +776,7 @@ Objective-C and Objective-C++ Dialects}.
 +@var{b-key}]|@var{bti} @gol
 -mharden-sls=@var{opts} @gol
 -march=@var{name}  -mcpu=@var{name}  -mtune=@var{name}  @gol
+-msched-dfa-lookahead=@var{n} @gol
 -moverride=@var{string}  -mverbose-cost-dump @gol
 -mstack-protector-guard=@var{guard} -mstack-protector-guard-reg=@var{sysreg} @gol
 -mstack-protector-guard-offset=@var{offset} -mtrack-speculation @gol
@@ -19904,6 +19905,15 @@ are specified, the code is tuned to perform well across a range
 of target processors.
 
 This option cannot be suffixed by feature modifiers.
+
+@opindex msched-dfa-lookahead
+@item -msched-dfa-lookahead=@var{n}
+Override the number of ready instructions considered at each level of the
+first-cycle multipass DFA scheduler search.  The value of @var{n} must be
+between 0 and 8.  A value of 0 disables the search.  In the absence of
+a target-specific override, the scheduler uses the processor's issue rate
+when it is greater than one.  A lower issue rate disables the search.  Register-pressure scheduling and fusion scheduling
+disable the multipass search regardless of this setting.
 
 @item -mcpu=@var{name}
 @opindex mcpu

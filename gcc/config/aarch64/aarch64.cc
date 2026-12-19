@@ -18275,9 +18275,18 @@ aarch64_sched_variable_issue (FILE *, int, rtx_insn *insn, int more)
 static int
 aarch64_sched_first_cycle_multipass_dfa_lookahead (void)
 {
+  if (sched_fusion)
+    return 0;
+
+  /* Keep the processor's issue rate as the default, but allow users to
+     decouple it from the multipass search width.  */
+  if (aarch64_sched_dfa_lookahead
+      || OPTION_SET_P (aarch64_sched_dfa_lookahead))
+    return aarch64_sched_dfa_lookahead;
+
   int issue_rate = aarch64_sched_issue_rate ();
 
-  return issue_rate > 1 && !sched_fusion ? issue_rate : 0;
+  return issue_rate > 1 ? issue_rate : 0;
 }
 
 
@@ -19242,8 +19251,6 @@ override_C_optimize_options (struct gcc_options *opts)
   opts->x_flag_gnu89_inline = 1;
   opts->x_flag_convert_minmax = 1;
   opts->x_flag_tree_slp_transpose_vectorize = 1;
-  opts->x_param_max_inline_insns_auto = 64;
-  opts->x_param_inline_unit_growth = 96;
   opts->x_param_pointer_compression_size = 16;
   opts->x_semi_relayout_level = 14;
   opts->x_flag_ipa_prefetch = 1;
@@ -19291,9 +19298,6 @@ override_CPP_optimize_options (struct gcc_options *opts)
   opts->x_flag_sized_deallocation = 0;
   opts->x_flag_loop_elim = 1;
   opts->x_flag_convert_minmax = 1;
-  opts->x_param_early_inlining_insns = 256;
-  opts->x_param_max_inline_insns_auto = 128;
-  opts->x_param_inline_unit_growth = 256;
   opts->x_flag_cmlt_arith = 1;
   opts->x_flag_if_conversion_gimple = 1;
   opts->x_flag_find_with_sve = 1;
@@ -19315,7 +19319,7 @@ override_ai_tuning_options (struct gcc_options *opts)
    Apply the same policy after decoding function optimization attributes.  */
 
 static void
-override_optimize_options_1 (struct gcc_options *opts)
+override_optimize_options_1 (struct gcc_options *opts, bool main_options_p)
 {
   if (!getenv ("AI_INFER_LEVEL"))
     return;
@@ -19383,6 +19387,37 @@ override_optimize_options_1 (struct gcc_options *opts)
 	       opts_set.x_flag_lim_after_jam);
   set_default (opts->x_flag_ipa_array_load_inline,
 	       opts_set.x_flag_ipa_array_load_inline);
+
+  if (!opts_set.x_aarch64_sched_dfa_lookahead)
+    opts->x_aarch64_sched_dfa_lookahead = enabled ? 4 : 0;
+
+  /* Restore the ordinary parameter defaults for functions compiled at
+     a lower optimization level.  */
+  if (!opts_set.x_param_early_inlining_insns)
+    opts->x_param_early_inlining_insns
+      = enabled ? 96 : global_options_init.x_param_early_inlining_insns;
+  if (!opts_set.x_param_max_inline_insns_auto)
+    opts->x_param_max_inline_insns_auto
+      = enabled ? 96 : global_options_init.x_param_max_inline_insns_auto;
+  if (!opts_set.x_param_inline_unit_growth)
+    opts->x_param_inline_unit_growth
+      = enabled ? 128 : global_options_init.x_param_inline_unit_growth;
+
+  /* parse_alignment_opts leaves the previous alignment in place for a
+     null string.  Use the no-alignment value when switching functions.  */
+  if (!opts->x_flag_align_functions)
+    opts->x_str_align_functions = "1";
+  else if (!opts_set.x_str_align_functions && !opts->x_optimize_size)
+    opts->x_str_align_functions
+      = enabled ? "32" : aarch64_tune_params.function_align;
+
+  /* Section splitting is a translation-unit option.  Function attributes
+     must not change how other functions or file-scope data are emitted.  */
+  if (main_options_p && enabled && targetm_common.have_named_sections)
+    {
+      SET_OPTION_IF_UNSET (opts, &opts_set, flag_function_sections, 1);
+      SET_OPTION_IF_UNSET (opts, &opts_set, flag_data_sections, 1);
+    }
 }
 
 static void
@@ -21397,7 +21432,7 @@ aarch64_override_options (void)
     flag_shrink_wrap = 0;
 
   aarch64_override_options_internal (&global_options);
-  override_optimize_options_1 (&global_options);
+  override_optimize_options_1 (&global_options, true);
 
   /* Save these options as the default ones in case we push and pop them later
      while processing functions with potential target attributes.  */
@@ -21410,7 +21445,7 @@ aarch64_override_options (void)
 static void
 aarch64_override_options_after_change (void)
 {
-  override_optimize_options_1 (&global_options);
+  override_optimize_options_1 (&global_options, false);
   aarch64_override_options_after_change_1 (&global_options);
 }
 
