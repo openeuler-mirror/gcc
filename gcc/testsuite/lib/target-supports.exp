@@ -11981,3 +11981,13 @@ main:
 	.byte 0
   } ""]
 }
+
+# Return 1 if the front end recognizes #pragma GCC novector.
+proc check_effective_target_pragma_gcc_novector { } {
+    return [check_no_compiler_messages pragma_gcc_novector object {
+        void f (int *a) {
+            #pragma GCC novector
+            for (int i = 0; i < 16; ++i) a[i]++;
+        }
+    } "-Werror=unknown-pragmas"]
+}

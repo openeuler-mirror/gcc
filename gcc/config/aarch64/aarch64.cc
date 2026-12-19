@@ -19375,6 +19375,8 @@ override_optimize_options_1 (struct gcc_options *opts)
   if (!opts_set.x_flag_inline_memcmp_prefix)
     opts->x_flag_inline_memcmp_prefix
       = opts->x_flag_inline_memcmp;
+  set_default (opts->x_flag_preserve_vect_idioms,
+	       opts_set.x_flag_preserve_vect_idioms);
 }
 
 static void
