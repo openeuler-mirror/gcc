@@ -1239,6 +1239,10 @@ fchecking=
 Common Joined RejectNegative UInteger Var(flag_checking)
 Perform internal consistency checkings.
 
+fchrec-nowrap
+Common Var(flag_chrec_nowrap) Optimization
+Enable nonwrapping CHREC analysis.
+
 fcode-hoisting
 Common Var(flag_code_hoisting) Optimization
 Enable code hoisting.
@@ -1818,6 +1822,10 @@ Common Var(flag_large_source_files) Init(0)
 Improve GCC's ability to track column numbers in large source files,
 at the expense of slower compilation.
 
+flim-after-jam
+Common Var(flag_lim_after_jam) Optimization
+Do loop-invariant-motion after unroll-and-jam.
+
 floop-parallelize-all
 Common Var(flag_loop_parallelize_all) Optimization
 Mark all loops as parallel.
@@ -2122,6 +2130,10 @@ Array dead and redundant store elimination.
 fipa-reorder-fields
 Common Var(flag_ipa_reorder_fields) Init(0) Optimization
 Perform structure fields reorder optimizations.
+
+fipa-array-load-inline
+Common Var(flag_ipa_array_load_inline) Init(0) Optimization
+Replace recognized fixed array loads with inline computations at -O3 and above.
 
 fipa-struct-reorg
 Common Var(flag_ipa_struct_reorg) Init(0) Optimization
@@ -2509,6 +2521,10 @@ Run predictive commoning optimization.
 fprefetch-loop-arrays
 Common Var(flag_prefetch_loop_arrays) Init(-1) Optimization
 Generate prefetch instructions, if available, for arrays in loops.
+
+fpreserve-vect-idioms
+Common Var(flag_preserve_vect_idioms) Init(0) Optimization
+Preserve selected widened multiply reductions during early complete unrolling.
 
 fipa-prefetch
 Common Var(flag_ipa_prefetch) Init(0) Optimization
@@ -3240,6 +3256,10 @@ Enable loop distribution for patterns transformed into a library call.
 ftree-loop-im
 Common Var(flag_tree_loop_im) Init(1) Optimization
 Enable loop invariant motion on trees.
+
+ftree-loop-invariant-split
+Common Var(flag_tree_loop_invariant_split) Optimization Init(0)
+Split loop nests around inner-loop invariant data blocks.
 
 ftree-loop-linear
 Common Alias(floop-nest-optimize)

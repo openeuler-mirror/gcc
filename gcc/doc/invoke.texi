@@ -508,7 +508,7 @@ Objective-C and Objective-C++ Dialects}.
 -fno-allocation-dce -fallow-store-data-races @gol
 -fassociative-math  -fauto-profile  -fauto-profile[=@var{path}] @gol
 -farray-widen-compare -fauto-inc-dec  -fbranch-probabilities @gol
--fcaller-saves @gol
+-fcaller-saves  -fchrec-nowrap @gol
 -fcombine-stack-adjustments  -fconserve-stack @gol
 -fcompare-elim  -fcprop-registers  -fcrossjumping @gol
 -fcse-follow-jumps  -fcse-skip-blocks  -fcx-fortran-rules @gol
@@ -525,7 +525,7 @@ Objective-C and Objective-C++ Dialects}.
 -fif-conversion2  -findirect-inlining @gol
 -finline-functions  -finline-functions-called-once  -finline-limit=@var{n} @gol
 -finline-small-functions -fipa-modref -fipa-cp  -fipa-cp-clone @gol
--fipa-bit-cp  -fipa-vrp  -fipa-pta  -fipa-profile  -fipa-pure-const @gol
+-fipa-array-load-inline  -fipa-bit-cp  -fipa-vrp  -fipa-pta  -fipa-profile  -fipa-pure-const @gol
 -fipa-reorder-fields @gol
 -fipa-struct-reorg @gol
 -fipa-struct-sfc  -fipa-struct-sfc-bitfield  -fipa-struct-sfc-shadow @gol
@@ -537,7 +537,8 @@ Objective-C and Objective-C++ Dialects}.
 -fno-ira-share-spill-slots @gol
 -fisolate-erroneous-paths-dereference  -fisolate-erroneous-paths-attribute @gol
 -fivopts  -fkeep-inline-functions  -fkeep-static-functions @gol
--fkeep-static-consts  -flimit-function-alignment  -flive-range-shrinkage @gol
+-fkeep-static-consts  -flim-after-jam  -flimit-function-alignment @gol
+-flive-range-shrinkage @gol
 -floop-block  -floop-crc  -floop-interchange  -floop-strip-mine @gol
 -floop-unroll-and-jam  -floop-nest-optimize @gol
 -floop-parallelize-all  -flra-remat  -flto  -flto-compression-level @gol
@@ -551,7 +552,7 @@ Objective-C and Objective-C++ Dialects}.
 -fno-toplevel-reorder  -fno-trapping-math  -fno-zero-initialized-in-bss @gol
 -fomit-frame-pointer  -foptimize-sibling-calls @gol
 -fpartial-inlining  -fpeel-loops  -fpredictive-commoning @gol
--fprefetch-loop-arrays @gol
+-fprefetch-loop-arrays  -fpreserve-vect-idioms @gol
 -fprofile-correction @gol
 -fprofile-use  -fprofile-use=@var{path} -fprofile-partial-training @gol
 -fprofile-values -fprofile-reorder-functions @gol
@@ -582,7 +583,8 @@ Objective-C and Objective-C++ Dialects}.
 -ftree-dse  -ftree-forwprop  -ftree-fre  -fcode-hoisting @gol
 -ftree-loop-if-convert  -ftree-loop-im @gol
 -ftree-phiprop  -ftree-loop-distribution  -ftree-loop-distribute-patterns @gol
--ftree-loop-ivcanon  -ftree-loop-linear  -ftree-loop-optimize @gol
+-ftree-loop-invariant-split  -ftree-loop-ivcanon  -ftree-loop-linear @gol
+-ftree-loop-optimize @gol
 -ftree-loop-vectorize @gol
 -ftree-parallelize-loops=@var{n}  -ftree-pre  -ftree-partial-pre  -ftree-pta @gol
 -ftree-reassoc  -ftree-scev-cprop  -ftree-sink  -ftree-slsr  -ftree-sra @gol
@@ -774,6 +776,7 @@ Objective-C and Objective-C++ Dialects}.
 +@var{b-key}]|@var{bti} @gol
 -mharden-sls=@var{opts} @gol
 -march=@var{name}  -mcpu=@var{name}  -mtune=@var{name}  @gol
+-msched-dfa-lookahead=@var{n} @gol
 -moverride=@var{string}  -mverbose-cost-dump @gol
 -mstack-protector-guard=@var{guard} -mstack-protector-guard-reg=@var{sysreg} @gol
 -mstack-protector-guard-offset=@var{offset} -mtrack-speculation @gol
@@ -12078,6 +12081,20 @@ Enabled by default at @option{-O1} and higher.
 Reduce stack alignment on call sites if possible.
 Enabled by default.
 
+@opindex fipa-array-load-inline
+@item -fipa-array-load-inline
+Replace loads from fixed-size lookup tables with computations of their
+initialization formulas in terms of the array indices.  The optimization
+requires explicit references, complete initialization, compatible arithmetic
+semantics, and proof that each load is initialized or protected by a suitable
+guard.  Initialization stores are removed when all references permit it.
+
+The pass requires @option{-O3} or a higher optimization level.  It can also run during LTO, subject to the visibility
+of the references and function bodies in the current partition.  Escaping
+arrays and guards, including guards accessed through atomic operations, are
+not supported.  A thread-local table cannot use a non-thread-local guard to
+prove that initialization has completed in the current thread.
+
 @item -fipa-pta
 @opindex fipa-pta
 Perform interprocedural pointer analysis and interprocedural modification
@@ -12732,6 +12749,17 @@ nest this unrolls the outer loop by some factor and fuses the resulting
 multiple inner loops.  This flag is enabled by default at @option{-O3}.
 It is also enabled by @option{-fprofile-use} and @option{-fauto-profile}.
 
+@opindex flim-after-jam
+@item -flim-after-jam
+Run tree loop invariant motion once after @option{-floop-unroll-and-jam}
+changes a function, before leaving the loop optimizer pipeline.  This can
+hoist invariants exposed by unroll-and-jam earlier than the later loop
+invariant motion pass.
+
+This option is independent of @option{-ftree-loop-im}: specifying
+@option{-fno-tree-loop-im} does not disable this additional invocation.
+The additional invocation does not perform store motion.
+
 @item -ftree-loop-im
 @opindex ftree-loop-im
 Perform loop invariant motion on trees.  This pass moves only invariants that
@@ -12741,12 +12769,48 @@ operands of conditions that are invariant out of the loop, so that we can use
 just trivial invariantness analysis in loop unswitching.  The pass also includes
 store motion.
 
+@opindex ftree-loop-invariant-split
+@item -ftree-loop-invariant-split
+Split selected two-level loop nests into a sequence of equivalent outer-loop
+copies, each covering a consecutive range of the original inner-loop iteration
+space.  The pass looks for read-only data referenced by the inner loop but not
+by the outer-loop induction variable, and limits each copy to a chunk of that
+data.  This can expose smaller invariant data blocks to later vectorization,
+unrolling and loop invariant motion passes.
+
+The pass runs only when loop vectorization is enabled or the
+function contains a loop marked for forced vectorization.  Enabling this
+option does not enable loop vectorization.  Loop vectorization is enabled by
+default at @option{-O2} and @option{-O3}, and can be enabled explicitly with
+@option{-ftree-loop-vectorize}.
+
 @item -ftree-loop-ivcanon
 @opindex ftree-loop-ivcanon
 Create a canonical counter for number of iterations in loops for which
 determining number of iterations requires complicated analysis.  Later
 optimizations then may determine the number easily.  Useful especially
 in connection with unrolling.
+
+@opindex fpreserve-vect-idioms
+@item -fpreserve-vect-idioms
+Preserve selected innermost loops containing widened integer multiply-add
+reductions during early complete unrolling, when complete unrolling would
+increase code size.  Leaving these loops intact can expose opportunities
+for later loop vectorization, including dot-product instructions.
+
+This option requires both loop optimization and loop vectorization.
+It uses a target-independent shape
+heuristic: it does not require target dot-product instructions and does
+not guarantee vectorization or improved performance.  Loops marked internally
+as unsuitable for vectorization are not preserved by this option.  Additional
+scalar recurrences are conservatively limited to affine inductions and
+simple integer sum, minimum and maximum reductions.
+
+This option does not inhibit unrolling that does not increase code size,
+override explicit loop-unrolling pragmas, or affect complete unrolling
+after vectorization.  It only changes otherwise permitted early unrolling
+of nested loops at @option{-O3} or higher; at @option{-O2}, early complete
+unrolling already avoids code growth.
 
 @item -ftree-scev-cprop
 @opindex ftree-scev-cprop
@@ -12761,6 +12825,13 @@ Enabled by default at @option{-O1} and higher.
 @opindex fivopts
 Perform induction variable optimizations (strength reduction, induction
 variable merging and induction variable elimination) on trees.
+
+@item -fchrec-nowrap
+@opindex fchrec-nowrap
+Enable nonwrapping chains of recurrences analysis.  This allows scalar
+evolution analysis to record when a polynomial chain of recurrences is
+known not to overflow, which can help loop optimizations such as
+@option{-ftree-vectorize}.
 
 @item -ftree-parallelize-loops=n
 @opindex ftree-parallelize-loops
@@ -15078,6 +15149,25 @@ Loop invariant motion can be very expensive, both in compilation time and
 in amount of needed compile-time memory, with very large loops.  Loops
 with more basic blocks than this parameter won't have loop invariant
 motion optimization performed on them.
+
+@item loop-invariant-split-chunk-bytes
+Maximum number of bytes of outer-invariant inner-loop loads to include in each
+chunk created by @option{-ftree-loop-invariant-split}.  A value of zero lets
+the compiler choose a target-dependent budget.
+
+@item loop-invariant-split-max-copies
+Maximum number of loop nest copies that
+@option{-ftree-loop-invariant-split} may create for one split.
+
+@item loop-invariant-split-reserved-vregs
+Number of vector registers reserved for the computation itself when
+@option{-ftree-loop-invariant-split} chooses an automatic chunk budget.  A
+value of zero lets the compiler reserve a target-dependent default.
+
+@item loop-invariant-split-vector-regs
+Number of vector registers available to @option{-ftree-loop-invariant-split}
+when choosing an automatic chunk budget.  A value of zero lets the compiler
+infer the value from the target.
 
 @item loop-max-datarefs-for-datadeps
 Building data dependencies is expensive for very large loops.  This
@@ -19822,6 +19912,15 @@ are specified, the code is tuned to perform well across a range
 of target processors.
 
 This option cannot be suffixed by feature modifiers.
+
+@opindex msched-dfa-lookahead
+@item -msched-dfa-lookahead=@var{n}
+Override the number of ready instructions considered at each level of the
+first-cycle multipass DFA scheduler search.  The value of @var{n} must be
+between 0 and 8.  A value of 0 disables the search.  In the absence of
+a target-specific override, the scheduler uses the processor's issue rate
+when it is greater than one.  A lower issue rate disables the search.  Register-pressure scheduling and fusion scheduling
+disable the multipass search regardless of this setting.
 
 @item -mcpu=@var{name}
 @opindex mcpu

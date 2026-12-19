@@ -5932,7 +5932,14 @@ max_issue (struct ready_list *ready, int privileged_n, state_t state,
     {
       max_lookahead_tries = 100;
       for (i = 0; i < issue_rate; i++)
-	max_lookahead_tries *= dfa_lookahead;
+	{
+	  if (max_lookahead_tries > INT_MAX / dfa_lookahead)
+	    {
+	      max_lookahead_tries = INT_MAX;
+	      break;
+	    }
+	  max_lookahead_tries *= dfa_lookahead;
+	}
     }
 
   /* Init max_points.  */
@@ -6027,9 +6034,9 @@ max_issue (struct ready_list *ready, int privileged_n, state_t state,
 	}
       else if (!ready_try [i])
 	{
-	  tries_num++;
-	  if (tries_num > max_lookahead_tries)
+	  if (tries_num == max_lookahead_tries)
 	    break;
+	  tries_num++;
 	  insn = ready_element (ready, i);
 	  delay = state_transition (state, insn);
 	  if (delay < 0)
@@ -7315,6 +7322,9 @@ sched_init (void)
     dfa_lookahead = targetm.sched.first_cycle_multipass_dfa_lookahead ();
   else
     dfa_lookahead = 0;
+
+  if (sched_verbose >= 2)
+    fprintf (sched_dump, ";; DFA lookahead: %d\n", dfa_lookahead);
 
   /* Set to "0" so that we recalculate.  */
   max_lookahead_tries = 0;

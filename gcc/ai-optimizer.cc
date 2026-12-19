@@ -30,30 +30,42 @@ along with GCC; see the file COPYING3.  If not see
 #define M_OPTION_SIZE  11
 #define M_MODE_SIZE  6
 #define NATIVE_TUNE_SIZE  128
-#define CATS_STRINGS_ROW  35
 #define CATS_STRINGS_COL  65
-#define CATS_STRINGS1_ROW  10
-#define CATS_STRINGS1_COL  65
-#define OFFSET_ROW  6
-#define SCALE_ROW  6
-#define UNITY_ROW  1
-#define COEFFICIENT_ROW  366
-#define COEFFICIENT_COL  10
-#define COEFFICIENT1_ROW  10
-#define COEFFICIENT1_COL  1
-#define INTERCEPTS_ROW  10
-#define INTERCEPTS1_ROW  1
 
-/* Intermediate computation results from the ONNX model.  */
-static char cats_strings[CATS_STRINGS_ROW][CATS_STRINGS_COL];
-static char cats_strings1[CATS_STRINGS1_ROW][CATS_STRINGS1_COL];
-static float offset[OFFSET_ROW];
-static float scale[SCALE_ROW];
-static float unity[UNITY_ROW];
-static float coefficient[COEFFICIENT_ROW][COEFFICIENT_COL];
-static float coefficient1[COEFFICIENT1_ROW][COEFFICIENT1_COL];
-static float intercepts[INTERCEPTS_ROW];
-static float intercepts1[INTERCEPTS1_ROW];
+/* optimizer.fdata comes in two formats.  A file that starts with
+   FDATA_MAGIC is format FDATA_VERSION: a header line with the version,
+   a line with the dimensions "n_hw n_slots cats_row cats1_row hidden",
+   and a line with the FNV-1a 32-bit hash of the body (8 hex digits).
+   The body follows the newline that ends the hash line.  A file without
+   the magic is the original headerless format, whose dimensions are the
+   LEGACY_* values.  The body encoding is the same in both formats.  */
+#define FDATA_MAGIC "AI4CFDATA"
+#define FDATA_VERSION 2
+#define LEGACY_CATS_STRINGS_ROW  35
+#define LEGACY_CATS_STRINGS1_ROW  10
+#define LEGACY_HIDDEN  10
+#define FDATA_MAX_CATS_ROW  65536
+#define FDATA_MAX_HIDDEN  1024
+
+typedef char cats_string[CATS_STRINGS_COL];
+
+/* Parameters of the ONNX model, read from optimizer.fdata.  */
+struct optimizer_model
+{
+  int cats_row;			/* Vocabulary of in_options[1..10].  */
+  int cats1_row;		/* Vocabulary of in_options[0].  */
+  int hidden;			/* Width of the hidden layer.  */
+  int k;			/* Width of the input vector.  */
+  cats_string *cats_strings;
+  cats_string *cats_strings1;
+  float offset[M_MODE_SIZE];
+  float scale[M_MODE_SIZE];
+  float unity;
+  float *coefficient;		/* k x hidden, row-major.  */
+  float *coefficient1;		/* hidden x 1.  */
+  float *intercepts;		/* hidden.  */
+  float intercepts1;
+};
 
 /* Return an integer that represents the comparison result of the
    two strings.  */
@@ -79,22 +91,20 @@ compare_strings (const void *a, const void *b)
   return strlen (str_a) > strlen (str_b);
 }
 
-/* Return the substring before the first underscore ('_') in the input
-   string.  */
+/* Store in RESULT, a buffer of SIZE bytes, the prefix of STR up to and
+   including the first underscore ('_'), or all of STR if it has none.
+   The copy is truncated to SIZE - 1 bytes.  */
 
 static void
-truncate_prefix (const char *str, char *result)
+truncate_prefix (const char *str, char *result, size_t size)
 {
   const char *underscore_pos = strchr (str, '_');
-  if (underscore_pos == NULL)
-    {
-      strcpy (result, str);
-      return;
-    }
-
-  size_t len = underscore_pos - str;
-  strncpy (result, str, len + 1);
-  result[len + 1] = '\0';
+  size_t len = (underscore_pos != NULL
+		? (size_t) (underscore_pos - str) + 1 : strlen (str));
+  if (len > size - 1)
+    len = size - 1;
+  memcpy (result, str, len);
+  result[len] = '\0';
 }
 
 
@@ -119,7 +129,9 @@ preprocess (int argc1, const char **argv1, const char *mops,
     }
 
   char *m_options[m_size];
-  char output_file[1024];
+  /* Without -o, or with -o as the last argument, in_options[1] is the
+     empty string.  */
+  char output_file[1024] = "";
   int m_index = 0;
 
   for (int i = 0; i < argc1; i++)
@@ -129,8 +141,8 @@ preprocess (int argc1, const char **argv1, const char *mops,
 	  m_options[m_index] = (char *)argv1[i];
 	  m_index ++;
 	}
-      if (strcmp (argv1[i], output_option) == 0)
-	truncate_prefix (argv1[i + 1], output_file);
+      if (strcmp (argv1[i], output_option) == 0 && i + 1 < argc1)
+	truncate_prefix (argv1[i + 1], output_file, sizeof (output_file));
     }
 
   strcpy (in_options[1], output_file);
@@ -178,108 +190,227 @@ preprocess (int argc1, const char **argv1, const char *mops,
     }
 }
 
-/* To read model parameter information from optimizer.fdata and store it into
-   the appropriate arrays.  */
+/* Read one little-endian binary32 written as 8 hex digits into *OUT.  */
 
-static void
-fill_node (const char *file_name)
+static bool
+read_hex_float (FILE *file, float *out)
 {
-  FILE *file = fopen (file_name, "rb");
+  char hex_float[9];
+  unsigned char bytes[4];
 
-  if (!file)
-    {
-      perror ("Can not open file.");
-      return;
-    }
+  if (fscanf (file, "%8s", hex_float) != 1 || strlen (hex_float) != 8)
+    return false;
+  for (int i = 0; i < 4; i++)
+    if (sscanf (hex_float + 2 * i, "%2hhx", &bytes[i]) != 1)
+      return false;
+  memcpy (out, bytes, sizeof (float));
+  return true;
+}
 
-   /* Read cats_strings from optimizer.fdata.  */
-  char hex_string[2];
-  for (int i = 0; i < CATS_STRINGS_ROW; i++)
+static bool
+read_floats (FILE *file, float *out, int n)
+{
+  for (int i = 0; i < n; i++)
+    if (!read_hex_float (file, &out[i]))
+      return false;
+  return true;
+}
+
+/* Read ROWS hashed category strings, each 64 bytes written as hex pairs.  */
+
+static bool
+read_cats (FILE *file, cats_string *cats, int rows)
+{
+  char hex_string[3];
+
+  for (int i = 0; i < rows; i++)
     {
       for (int j = 0; j < CATS_STRINGS_COL - 1; j++)
 	{
-	  if (fscanf (file, "%2s", hex_string) != 1)
-	    {
-	      perror ("Can not read cats_strings from optimizer.fdata.");
-	      return;
-	    }
-	  cats_strings[i][j] = (unsigned char) strtol(hex_string, NULL, 16);
+	  if (fscanf (file, "%2s", hex_string) != 1
+	      || strlen (hex_string) != 2)
+	    return false;
+	  cats[i][j] = (char) strtol (hex_string, NULL, 16);
 	}
-      cats_strings[i][CATS_STRINGS_COL - 1] = '\0';
+      cats[i][CATS_STRINGS_COL - 1] = '\0';
     }
-
-  /* Read cats_strings1 from optimizer.fdata.  */
-  for (int i = 0; i < CATS_STRINGS1_ROW; i++)
-    {
-      for (int j = 0; j < CATS_STRINGS1_COL - 1; j++)
-	{
-	  if (fscanf (file, "%2s", hex_string) != 1)
-	    {
-	      perror ("Can not read cats_strings1 from optimizer.fdata.");
-	      return;
-	    }
-	  cats_strings1[i][j] = (unsigned char) strtol(hex_string, NULL, 16);
-	}
-      cats_strings1[i][CATS_STRINGS1_COL - 1] = '\0';
-    }
-
-  /* Read offset from optimizer.fdata.  */
-  for (int i = 0; i < OFFSET_ROW; i++)
-    {
-      float result = read_float_from_file (file);
-      offset[i] = result;
-    }
-
-  
-  /* Read scale from optimizer.fdata.  */
-  for (int i = 0; i < SCALE_ROW; i++)
-    {
-      float result = read_float_from_file (file);
-      scale[i] = result;
-    }
-
-  /* Read unity from optimizer.fdata.  */
-  for (int i = 0; i < UNITY_ROW; i++)
-    {
-      float result = read_float_from_file (file);
-      unity[i] = result;
-    }
-
-  /* Read coefficient from optimizer.fdata.  */
-  for (int i = 0; i < COEFFICIENT_ROW; i++)
-    for (int j = 0; j < COEFFICIENT_COL; j++)
-      {
-	float result = read_float_from_file (file);
-	coefficient[i][j] = result;
-      }
-
-  /* Read coefficient1 from optimizer.fdata.  */
-  for (int i = 0; i < COEFFICIENT1_ROW; i++)
-    for (int j = 0; j < COEFFICIENT1_COL; j++)
-      {
-	float result = read_float_from_file (file);
-	coefficient1[i][j] = result;
-      }
-
-  /* Read intercepts from optimizer.fdata.  */
-  for (int i = 0; i < INTERCEPTS_ROW; i++)
-    {
-      float result = read_float_from_file (file);
-      intercepts[i] = result;
-    }
-
-  /* Read intercepts1 from optimizer.fdata.  */
-  for (int i = 0; i < INTERCEPTS1_ROW; i++)
-    {
-      float result = read_float_from_file (file);
-      intercepts1[i] = result;
-    }
-
-  fclose (file);
-  return;
+  return true;
 }
 
-/* The process of model inference.  */
+/* Return the FNV-1a 32-bit hash of the non-whitespace bytes from the
+   current position of FILE to its end.  Whitespace is skipped so that
+   line-ending conversion does not change the hash.  */
+
+static unsigned int
+fnv1a32_rest (FILE *file)
+{
+  unsigned int h = 0x811c9dc5u;
+  int c;
+
+  while ((c = fgetc (file)) != EOF)
+    {
+      if (ISSPACE (c))
+	continue;
+      h ^= (unsigned char) c;
+      h *= 0x01000193u;
+    }
+  return h;
+}
+
+/* Set the dimensions of M from the header of FILE and leave FILE at the
+   start of the body.  Return false if the header is malformed, the
+   dimensions are not supported or the body hash does not match.  */
+
+static bool
+read_header (FILE *file, struct optimizer_model *m)
+{
+  char magic[16];
+
+  if (fscanf (file, "%15s", magic) == 1 && strcmp (magic, FDATA_MAGIC) == 0)
+    {
+      int version, n_hw, n_slots, c;
+      unsigned int hash;
+
+      if (fscanf (file, "%d %d %d %d %d %d %x", &version, &n_hw, &n_slots,
+		  &m->cats_row, &m->cats1_row, &m->hidden, &hash) != 7)
+	return false;
+      if (version != FDATA_VERSION
+	  || n_hw != M_MODE_SIZE
+	  || n_slots != M_OPTION_SIZE - 1
+	  || m->cats_row < 1 || m->cats_row > FDATA_MAX_CATS_ROW
+	  || m->cats1_row < 1 || m->cats1_row > FDATA_MAX_CATS_ROW
+	  || m->hidden < 1 || m->hidden > FDATA_MAX_HIDDEN)
+	return false;
+      while ((c = fgetc (file)) != EOF && c != '\n')
+	;
+      if (c == EOF)
+	return false;
+      long body = ftell (file);
+      if (body < 0 || fnv1a32_rest (file) != hash
+	  || fseek (file, body, SEEK_SET) != 0)
+	return false;
+    }
+  else
+    {
+      rewind (file);
+      m->cats_row = LEGACY_CATS_STRINGS_ROW;
+      m->cats1_row = LEGACY_CATS_STRINGS1_ROW;
+      m->hidden = LEGACY_HIDDEN;
+    }
+  m->k = M_MODE_SIZE + (M_OPTION_SIZE - 1) * m->cats_row + m->cats1_row;
+  return true;
+}
+
+static void
+free_model (struct optimizer_model *m)
+{
+  XDELETEVEC (m->cats_strings);
+  XDELETEVEC (m->cats_strings1);
+  XDELETEVEC (m->coefficient);
+  XDELETEVEC (m->coefficient1);
+  XDELETEVEC (m->intercepts);
+  memset (m, 0, sizeof (*m));
+}
+
+/* Read the model in FILE_NAME into M.  Return false, with M empty, if the
+   file cannot be opened or does not hold exactly one complete model.  */
+
+static bool
+fill_node (const char *file_name, struct optimizer_model *m)
+{
+  memset (m, 0, sizeof (*m));
+  FILE *file = fopen (file_name, "rb");
+  if (!file)
+    return false;
+
+  bool ok = read_header (file, m);
+  if (ok)
+    {
+      m->cats_strings = XNEWVEC (cats_string, m->cats_row);
+      m->cats_strings1 = XNEWVEC (cats_string, m->cats1_row);
+      m->coefficient = XNEWVEC (float, (size_t) m->k * m->hidden);
+      m->coefficient1 = XNEWVEC (float, m->hidden);
+      m->intercepts = XNEWVEC (float, m->hidden);
+      ok = (read_cats (file, m->cats_strings, m->cats_row)
+	    && read_cats (file, m->cats_strings1, m->cats1_row)
+	    && read_floats (file, m->offset, M_MODE_SIZE)
+	    && read_floats (file, m->scale, M_MODE_SIZE)
+	    && read_floats (file, &m->unity, 1)
+	    && read_floats (file, m->coefficient, m->k * m->hidden)
+	    && read_floats (file, m->coefficient1, m->hidden)
+	    && read_floats (file, m->intercepts, m->hidden)
+	    && read_floats (file, &m->intercepts1, 1));
+      char extra[2];
+      if (ok && fscanf (file, "%1s", extra) == 1)
+	ok = false;
+    }
+  fclose (file);
+  if (!ok)
+    free_model (m);
+  return ok;
+}
+
+/* Run the model in FILE_NAME on the command line.  Return 1 to enable the
+   optimization and 0 otherwise, including when the model cannot be
+   read.  */
+
+static int
+infer_from_file (const char *file_name, int argc1, const char **argv1,
+		 const char *mops, int argc2, int64_t *argv2)
+{
+  struct optimizer_model m;
+  if (!fill_node (file_name, &m))
+    return 0;
+
+  static int64_t in_modes[M_MODE_SIZE];
+  static char in_options[M_OPTION_SIZE][1024];
+
+  preprocess (argc1, argv1, mops, argc2, argv2, in_options, in_modes);
+
+  /* Input vector: scaled hardware parameters, one-hot in_options[1..10]
+     over cats_strings, one-hot in_options[0] over cats_strings1.  */
+  float *transformed = XNEWVEC (float, m.k);
+  float variable[M_MODE_SIZE];
+  imputer (in_modes, M_MODE_SIZE, variable);
+  scaler (variable, m.offset, m.scale, M_MODE_SIZE, transformed);
+  int pos = M_MODE_SIZE;
+  for (int i = 1; i < M_OPTION_SIZE; i++)
+    {
+      one_hot_encoder (in_options[i],
+		       (const char (*)[CATS_STRINGS_COL]) m.cats_strings,
+		       transformed + pos, m.cats_row);
+      pos += m.cats_row;
+    }
+  one_hot_encoder (in_options[0],
+		   (const char (*)[CATS_STRINGS_COL]) m.cats_strings1,
+		   transformed + pos, m.cats1_row);
+
+  /* (1 x k) * (k x hidden) + intercepts, ReLU.  */
+  float *activations = XNEWVEC (float, m.hidden);
+  matmul (transformed, m.coefficient, 1, m.k, m.hidden, activations);
+  add (activations, m.intercepts, m.hidden, activations);
+  relu (activations, m.hidden, activations);
+
+  /* (1 x hidden) * (hidden x 1) + intercepts1, sigmoid.  */
+  float logit;
+  matmul (activations, m.coefficient1, 1, m.hidden, 1, &logit);
+  add (&logit, &m.intercepts1, 1, &logit);
+  float proba;
+  sigmoid (&logit, 1, &proba);
+
+  float probabilities[2];
+  sub (&m.unity, &proba, 1, &probabilities[0]);
+  probabilities[1] = proba;
+  int result = argmax (probabilities, 2);
+
+  XDELETEVEC (activations);
+  XDELETEVEC (transformed);
+  free_model (&m);
+  return result;
+}
+
+/* Locate optimizer.fdata next to the running executable and run the model
+   in it.  */
 
 static int
 graph_infer (int argc1, const char **argv1, const char *mops,
@@ -334,86 +465,7 @@ graph_infer (int argc1, const char **argv1, const char *mops,
   else
 	return 0;
 
-  if (access (native_file, F_OK) == 0)
-    fill_node (native_file);
-  else
-    return 0;
-
-  static int64_t in_modes[M_MODE_SIZE];
-  static char in_options[M_OPTION_SIZE][1024];
-
-  preprocess (argc1, argv1, mops, argc2, argv2, in_options, in_modes);
-
-  /* concat_result and encoder_out are intermediate computation results from
-     the ONNX model. concat_result is a 1 × 18 matrix, and encoder_out is a
-     1 × 12 matrix.  */
-
-  const int concat_out_size = 360;
-  float concat_result[concat_out_size];
-  const int encoder_out_size = 35;
-  const int encoder_last_size = 10;
-  int concat_size = 0;
-  const int size = encoder_out_size;
-
-  for (int i = 1; i < M_OPTION_SIZE; i++)
-    {
-      float encoder_out[size];
-      one_hot_encoder (in_options[i], cats_strings, encoder_out, size);
-      line_concat (encoder_out, size, concat_result, concat_size);
-      concat_size += size;
-    }
-
-  float encoder_out2[encoder_last_size];
-  one_hot_encoder (in_options[0], cats_strings1, encoder_out2,
-		   encoder_last_size);
-  line_concat (encoder_out2, encoder_last_size, concat_result, concat_size);
-  concat_size += encoder_last_size;
-
-  float variable[M_MODE_SIZE];
-  imputer (in_modes, M_MODE_SIZE, variable);
-  float variable1[M_MODE_SIZE];
-  scaler (variable, offset, scale, M_MODE_SIZE, variable1);
-
-  float transformed_column[concat_out_size + M_MODE_SIZE];
-  /* line_concat is used to stro*/
-  line_concat (variable1, M_MODE_SIZE, transformed_column, 0);
-  line_concat (concat_result, concat_out_size, transformed_column, 6);
-
-  /* This requires performing matrix multiplication between a 1 × 356 matrix
-     and an 356 × 10 matrix  */
-
-  const int m = 1, k = 366, n = 10;
-  float mul_result[n];
-  matmul (transformed_column, coefficient[0], m, k, n, mul_result);  
-
-  float add_result[n];
-  add (mul_result, intercepts, n, add_result);
-
-  float next_activations[n];
-  relu (add_result, n, next_activations);
-  
-  /* This requires performing matrix multiplication between a 1 × 10 matrix
-     and an 10 × 1 matrix  */
-
-  const int m2 = 1, k2 = 10, n2 = 1;
-  float mul_result1[n2];
-  matmul (next_activations, coefficient1[0], m2, k2, n2, mul_result1);
-
-  float add_result1[n2];
-  add (mul_result1, intercepts1, n2, add_result1);
-
-  float out_activations_result[n2];
-  sigmoid (add_result1, n2, out_activations_result);
-
-  float negative_class_proba[n2];
-  sub (unity, out_activations_result, n2, negative_class_proba);
-  const int prob_size = n2 + n2;
-  float probabilities[prob_size];
-  line_concat (negative_class_proba, n2, probabilities, 0);
-  line_concat (out_activations_result, n2, probabilities, n2);
-
-  int argmax_output = argmax (probabilities, prob_size);
-  return argmax_output;
+  return infer_from_file (native_file, argc1, argv1, mops, argc2, argv2);
 }
 
 void
