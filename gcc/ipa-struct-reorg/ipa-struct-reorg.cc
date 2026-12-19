@@ -884,6 +884,7 @@ srtype::create_global_ptr_for_pc ()
   tree new_var = build_decl (UNKNOWN_LOCATION, VAR_DECL, new_name, new_type);
   set_var_attributes (new_var);
   pc_gptr = new_var;
+  varpool_node::add (pc_gptr);
 
   if (dump_file && (dump_flags & TDF_DETAILS))
     fprintf (dump_file, "\nType: %s has create global header for pointer"
@@ -5601,10 +5602,17 @@ ipa_struct_reorg::check_definition_assign (srdecl *decl,
       return;
     }
 
+  /* A COND_EXPR can select between structure pointers.  Only follow
+     copies and loads here, after handling the supported operations above.  */
+  if (!gimple_assign_single_p (stmt))
+    {
+      type->mark_escape (escape_unhandled_rewrite, stmt);
+      return;
+    }
+
   /* d) if the name is from a cast/assignment, make sure it is used as
 	that type or void*
 	i) If void* then push the ssa_name into worklist.  */
-  gcc_assert (gimple_assign_single_p (stmt));
   check_other_side (decl, rhs, stmt, worklist);
   check_ptr_layers (decl->decl, rhs, stmt);
 }
